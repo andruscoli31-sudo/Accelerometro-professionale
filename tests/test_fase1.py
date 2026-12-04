@@ -2,9 +2,10 @@
 
 Esegui dalla radice del progetto:  python3 -m unittest discover -s tests -v
 
-Il percorso dello zip di camminata si imposta con la variabile d'ambiente
-ZIP_CAMMINATA, ad esempio:
-    ZIP_CAMMINATA=/percorso/2026-12-04_15-44-40.zip python3 -m unittest discover -s tests -v
+Registrazione di riferimento ufficiale per la fase 1: 2026-12-04_16-06-59.zip
+(Sensor Logger, camminata; 3012 campioni, ~98,5 Hz, 2 buchi sopra 20 ms).
+Il percorso dello zip si imposta con la variabile d'ambiente ZIP_CAMMINATA, ad esempio:
+    ZIP_CAMMINATA=/percorso/2026-12-04_16-06-59.zip python3 -m unittest discover -s tests -v
 Se la variabile non è impostata o il file non esiste, i test vengono saltati.
 """
 import csv
@@ -28,7 +29,7 @@ class ReplayTest(unittest.TestCase):
         if not os.path.exists(ZIP_CAMMINATA):
             self.skipTest("file di test non disponibile: imposta ZIP_CAMMINATA")
         cartella = tempfile.mkdtemp(prefix="sessione_")
-        writer = SessionWriter(cartella, "PT_001", {"sorgente": "replay", "fonte": "8235676e"})
+        writer = SessionWriter(cartella, "PT_001", {"sorgente": "replay", "fonte": "2026-12-04_16-06-59"})
         monitor = StreamHealthMonitor()
 
         def on_sample(s):
@@ -41,7 +42,7 @@ class ReplayTest(unittest.TestCase):
         print("\n", rep)
 
         # Criterio: frequenza >= 95 Hz. Il replay di un file reale deve riportare
-        # esattamente i buchi presenti nel file (2 sopra 20 ms): il monitor non li nasconde.
+        # esattamente i buchi presenti nella registrazione di riferimento 16-06-59 (2 sopra 20 ms): il monitor non li nasconde.
         self.assertGreaterEqual(rep.frequenza_hz, 95.0)
         self.assertEqual(rep.buchi_20ms, 2, "buchi attesi nel file: 2; trovati: " + str(rep.alert))
 
