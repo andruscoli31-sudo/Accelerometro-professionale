@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nessuna richiesta di rete: tutto resta nel browser. connect-src 'none' blocca ogni connessione dalla pagina. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Analisi del cammino (versione web)</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 1100px; padding: 12px; color: #222; }
+  h1 { font-size: 1.3em; margin: 4px 0; }
+  h2 { font-size: 1.05em; margin: 18px 0 6px; }
+  .nota { color: #8a5a00; background: #fff6e0; padding: 6px 8px; border-radius: 4px; font-size: .9em; }
+  #info { white-space: pre-line; font-size: .92em; background: #f4f4f4; padding: 6px 8px; border-radius: 4px; }
+  canvas { width: 100%; display: block; border: 1px solid #ddd; background: #fff; }
+  table { border-collapse: collapse; font-size: .9em; }
+  td, th { border-bottom: 1px solid #e3e3e3; padding: 3px 10px 3px 4px; text-align: left; vertical-align: top; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  label { margin-right: 14px; }
+  .riga { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  input[type=range] { width: 260px; }
+</style>
+</head>
+<body>
+<h1>Analisi del cammino: versione web (depotenziata)</h1>
+<p class="nota">Stesso algoritmo dell'app (porting della libreria Kotlin <code>sensing-core/analysis</code>).
+  Il file non lascia il computer: nessun dato viene inviato in rete. Non è un dispositivo medico.</p>
+
+<h2>Sessione</h2>
+<div class="riga">
+  <input type="file" id="file" accept=".csv,text/csv,text/plain">
+  <span>CSV dell'app (<code>t_ns, sensor_id, ax…</code>), della pagina web (<code>t_ms, ax…</code>) o <code>Accelerometer.csv</code> di Sensor Logger.</span>
+</div>
+<div id="info">Nessun file analizzato.</div>
+
+<h2>Finestra temporale (comune a tutti i grafici)</h2>
+<div class="riga">
+  <label>Posizione <input type="range" id="posizione" min="0" max="1000" value="0"></label>
+  <label>Durata visibile <input type="range" id="zoom" min="0" max="1000" value="1000"></label>
+</div>
+
+<h2>Accelerazione</h2>
+<div class="riga">
+  <select id="serie">
+    <option value="0">ax</option><option value="1">ay</option><option value="2">az</option><option value="3">magnitudine</option>
+  </select>
+  <label><input type="checkbox" id="gravita"> con gravità</label>
+  <label><input type="checkbox" id="filtrato" checked> filtrato</label>
+</div>
+<canvas id="grafico" height="150"></canvas>
+
+<h2>Assi separati (stesso tempo, stessa scala)</h2>
+<canvas id="graficoAssi" height="420"></canvas>
+
+<h2>Picchi e passaggi per lo zero</h2>
+<canvas id="graficoEventi" height="290"></canvas>
+
+<h2>Cadenza nel tempo</h2>
+<canvas id="barre" height="190"></canvas>
+
+<h2>Metriche della sessione</h2>
+<table id="tabella"></table>
+
+<h2>Esporta report</h2>
+<div class="riga">
+  <button id="espCsv" disabled>CSV</button>
+  <button id="espTxt" disabled>Testo</button>
+  <button id="espJson" disabled>JSON</button>
+</div>
+
+<!-- Parametri: copia esatta di analisi/config.json (un test verifica che coincidano). -->
+<script type="application/json" id="config-analisi">
+{
+  "versione": "0.1-provvisoria",
+  "ingresso": {
+    "sensor_id_lineare": "linear_acc",
+    "sensor_id_gravita": "acc",
+    "buco_max_ms": 50
+  },
+  "ricampionamento": {
+    "fs_hz": 100,
+    "metodo": "lineare"
+  },
+  "filtro": {
+    "tipo": "butterworth",
+    "ordine": 2,
+    "fc_hz": 15,
+    "fase_zero": true,
+    "pad_campioni": 30
+  },
+  "assi": {
+    "verticale": "gravita",
+    "verticale_ripiego": "az",
+    "ap": "ay",
+    "ml": "ax"
+  },
+  "picchi": {
+    "k_soglia_ds": 0.5,
+    "altezza_min_ms2": 0.5,
+    "distanza_min_s": 0.35
+  },
+  "zero": {
+    "isteresi_ms2": 0.2
+  },
+  "eventi": {
+    "sorgente": "picchi"
+  },
+  "finestre": {
+    "durata_s": 2,
+    "cadenza_min": 60,
+    "cadenza_max": 140
+  },
+  "statistiche": {
+    "cv_min_intervalli": 20
+  },
+  "harmonic_ratio": {
+    "finestra_s": 10,
+    "armoniche": 10,
+    "denominatore_min_relativo": 1e-9
+  },
+  "grafico_cadenza": {
+    "finestra_s": 10
+  }
+}
+</script>
+
+<script id="analisi-core">
+/* INIZIO-NUCLEO
+ * Porting fedele di sensing-core/analysis (Kotlin). Stesse formule, stesso ordine delle operazioni,
+ * stesse regole di arrotondamento: i risultati devono coincidere entro la tolleranza della
+ * sezione 9.2 di docs/analisi-specifica.md. Ogni funzione riporta il nome Kotlin corrispondente.
+ */
+const AnalisiCore = (function () {
+  'use strict';
+  const VERSIONE = '0.1.0';
+  const LINGUAGGIO = 'javascript';
+  const ASSI = ['ax', 'ay', 'az'];
+
+  // ConfigAnalisi.daJson
+  function config(radice) {
+    const sez = (n) => { const s = radice[n]; if (!s || typeof s !== 'object') throw new Error(`config: manca la sezione '${n}'`); return s; };
+    const num = (s, k) => { const v = sez(s)[k]; if (typeof v !== 'number') throw new Error(`config: manca il numero ${s}.${k}`); return v; };
+    const intero = (s, k) => { const v = num(s, k); if (v !== Math.round(v)) throw new Error(`config: ${s}.${k} deve essere intero`); return v; };
+    const testo = (s, k) => { const v = sez(s)[k]; if (typeof v !== 'string') throw new Error(`config: manca il testo ${s}.${k}`); return v; };
+    const bool = (s, k) => { const v = sez(s)[k]; if (typeof v !== 'boolean') throw new Error(`config: manca il valore ${s}.${k}`); return v; };
+    const c = {
+      versione: radice.versione,
+      sensorIdLineare: testo('ingresso', 'sensor_id_lineare'),
+      sensorIdGravita: testo('ingresso', 'sensor_id_gravita'),
+      bucoMaxMs: num('ingresso', 'buco_max_ms'),
+      fsHz: num('ricampionamento', 'fs_hz'),
+      metodoRicampionamento: testo('ricampionamento', 'metodo'),
+      filtroTipo: testo('filtro', 'tipo'),
+      filtroOrdine: intero('filtro', 'ordine'),
+      fcHz: num('filtro', 'fc_hz'),
+      faseZero: bool('filtro', 'fase_zero'),
+      padCampioni: intero('filtro', 'pad_campioni'),
+      asseVerticale: testo('assi', 'verticale'),
+      asseVerticaleRipiego: testo('assi', 'verticale_ripiego'),
+      asseAp: testo('assi', 'ap'),
+      asseMl: testo('assi', 'ml'),
+      kSogliaDs: num('picchi', 'k_soglia_ds'),
+      altezzaMinMs2: num('picchi', 'altezza_min_ms2'),
+      distanzaMinS: num('picchi', 'distanza_min_s'),
+      isteresiMs2: num('zero', 'isteresi_ms2'),
+      sorgenteEventi: testo('eventi', 'sorgente'),
+      finestraS: num('finestre', 'durata_s'),
+      cadenzaMin: num('finestre', 'cadenza_min'),
+      cadenzaMax: num('finestre', 'cadenza_max'),
+      cvMinIntervalli: intero('statistiche', 'cv_min_intervalli'),
+      hrFinestraS: num('harmonic_ratio', 'finestra_s'),
+      hrArmoniche: intero('harmonic_ratio', 'armoniche'),
+      hrDenominatoreMinRelativo: num('harmonic_ratio', 'denominatore_min_relativo'),
+      graficoCadenzaFinestraS: num('grafico_cadenza', 'finestra_s'),
+      json: radice,
+    };
+    if (typeof c.versione !== 'string') throw new Error("config: manca 'versione'");
+    if (c.metodoRicampionamento !== 'lineare') throw new Error("ricampionamento.metodo: solo 'lineare' è implementato");
+    if (c.filtroTipo !== 'butterworth' || c.filtroOrdine !== 2) throw new Error('filtro: solo Butterworth del 2° ordine è implementato');
+    if (!(c.fcHz > 0 && c.fcHz < c.fsHz / 2)) throw new Error('filtro.fc_hz deve stare tra 0 e fs/2');
+    if (![...ASSI, 'gravita'].includes(c.asseVerticale)) throw new Error('assi.verticale non valido');
+    if (!ASSI.includes(c.asseVerticaleRipiego) || !ASSI.includes(c.asseAp) || !ASSI.includes(c.asseMl)) throw new Error('assi non validi');
+    if (!['picchi', 'zero'].includes(c.sorgenteEventi)) throw new Error('eventi.sorgente non valido');
+    if (c.padCampioni < 0 || c.hrArmoniche < 2) throw new Error('parametri non validi');
+    return c;
+  }
+
+  // Json.numero: stesso testo dei numeri nei report
+  function numeroTesto(v) {
+    if (v === Math.round(v) && Math.abs(v) < 1e15) return String(v);
+    return String(v);
+  }
+
+  // arrotonda
+  const arrotonda = (x) => Math.floor(x + 0.5);
+
+  // ---------- Lettura ----------
+  function numeroCampo(s, nome) {
+    const t = s.trim();
+    const v = t === '' ? NaN : Number(t);
+    if (Number.isNaN(v)) throw new Error(`valore non numerico in '${nome}'`);
+    return v;
+  }
+  function numeroOpzionale(s) {
+    const t = s.trim();
+    if (t === '') return null;
+    const v = Number(t);
+    return Number.isNaN(v) ? null : v;
+  }
+
+  function nuovaSerie() { return { t: [], x: [], y: [], z: [], lette: 0, scartate: 0 }; }
+  function aggiungi(s, tt, a, b, c) {
+    s.lette++;
+    if (s.t.length > 0 && tt <= s.t[s.t.length - 1]) { s.scartate++; return; }
+    s.t.push(tt); s.x.push(a); s.y.push(b); s.z.push(c);
+  }
+  function costruisci(formato, lin, grav) {
+    if (lin.t.length < 2) throw new Error('servono almeno 2 campioni di accelerazione lineare');
+    const g = grav && grav.t.length > 0 ? grav : null;
+    const F = (a) => Float64Array.from(a);
+    return {
+      formato,
+      t: F(lin.t), ax: F(lin.x), ay: F(lin.y), az: F(lin.z),
+      tGravita: g ? F(g.t) : null, axG: g ? F(g.x) : null, ayG: g ? F(g.y) : null, azG: g ? F(g.z) : null,
+      campioniLetti: lin.lette, campioniScartati: lin.scartate,
+    };
+  }
+  function fsIngresso(reg) {
+    const t = reg.t;
+    if (t.length < 2 || t[t.length - 1] <= t[0]) return 0;
+    return (t.length - 1) / (t[t.length - 1] - t[0]);
+  }
+
+  // Lettura.leggiCsv
+  function leggiCsv(testo, cfg) {
+    const righe = testo.split('\n').map((r) => r.replace(/\r+$/, '')).filter((r) => r.trim() !== '');
+    if (righe.length === 0) throw new Error('file vuoto');
+    const intest = righe[0].split(',').map((s) => s.trim());
+    const col = {};
+    intest.forEach((n, i) => { col[n] = i; });
+    const dati = righe.slice(1).map((r) => r.split(','));
+    const campo = (r, nome) => {
+      const i = col[nome];
+      if (i === undefined) throw new Error(`manca la colonna '${nome}'`);
+      return i < r.length ? r[i].trim() : '';
+    };
+    const num = (r, nome) => numeroCampo(campo(r, nome), nome);
+
+    if ('t_ns' in col && 'sensor_id' in col) {
+      const lin = nuovaSerie(), grav = nuovaSerie();
+      let t0 = null;
+      for (const r of dati) if (campo(r, 'sensor_id') === cfg.sensorIdLineare) { t0 = BigInt(campo(r, 't_ns')); break; }
+      if (t0 === null) throw new Error(`nessuna riga con sensor_id = ${cfg.sensorIdLineare}`);
+      for (const r of dati) {
+        const id = campo(r, 'sensor_id');
+        let s;
+        if (id === cfg.sensorIdLineare) s = lin; else if (id === cfg.sensorIdGravita) s = grav; else continue;
+        // Tempi in ns come interi esatti (BigInt), poi relativi, poi secondi (sezione 1.4)
+        const tRel = Number(BigInt(campo(r, 't_ns')) - t0) / 1e9;
+        aggiungi(s, tRel, num(r, 'ax'), num(r, 'ay'), num(r, 'az'));
+      }
+      return costruisci('app', lin, grav);
+    }
+    if ('t_ms' in col) {
+      const lin = nuovaSerie(), grav = nuovaSerie();
+      const conG = 'ax_g' in col && 'ay_g' in col && 'az_g' in col;
+      let t0 = null;
+      for (const r of dati) {
+        const tms = num(r, 't_ms');
+        if (t0 === null) t0 = tms;
+        const t = (tms - t0) / 1000.0;
+        aggiungi(lin, t, num(r, 'ax'), num(r, 'ay'), num(r, 'az'));
+        if (conG) {
+          const gx = numeroOpzionale(campo(r, 'ax_g')), gy = numeroOpzionale(campo(r, 'ay_g')), gz = numeroOpzionale(campo(r, 'az_g'));
+          if (gx !== null && gy !== null && gz !== null) aggiungi(grav, t, gx, gy, gz);
+        }
+      }
+      return costruisci('web', lin, grav);
+    }
+    if ('time' in col && 'x' in col) {
+      const lin = nuovaSerie();
+      let t0 = null;
+      for (const r of dati) {
+        const tns = BigInt(campo(r, 'time'));
+        if (t0 === null) t0 = tns;
+        aggiungi(lin, Number(tns - t0) / 1e9, num(r, 'x'), num(r, 'y'), num(r, 'z'));
+      }
+      return costruisci('sensor_logger', lin, null);
+    }
+    throw new Error(`formato non riconosciuto: intestazione '${righe[0]}'`);
+  }
+
+  // ---------- Ricampionamento ----------
+  const puntiGriglia = (t, fs) => Math.floor(t[t.length - 1] * fs) + 1;
+
+  function ricampiona(t, x, fs, n, bucoMaxS) {
+    const y = new Float64Array(n).fill(NaN);
+    if (t.length === 0) return y;
+    let i = 0;
+    for (let k = 0; k < n; k++) {
+      const tk = k / fs;
+      while (i + 1 < t.length && t[i + 1] < tk) i++;
+      if (tk < t[i]) continue;
+      if (i + 1 >= t.length) { if (tk === t[i]) y[k] = x[i]; continue; }
+      if (tk === t[i]) { y[k] = x[i]; continue; }
+      if (tk === t[i + 1]) { y[k] = x[i + 1]; continue; }
+      const dt = t[i + 1] - t[i];
+      if (dt > bucoMaxS) continue;
+      y[k] = x[i] + (x[i + 1] - x[i]) * (tk - t[i]) / dt;
+    }
+    return y;
+  }
+
+  function buchi(t, bucoMaxS) {
+    let n = 0, durata = 0.0;
+    for (let i = 1; i < t.length; i++) { const dt = t[i] - t[i - 1]; if (dt > bucoMaxS) { n++; durata += dt; } }
+    return [n, durata];
+  }
+
+  function segmentiValidi(x) {
+    const seg = [];
+    let inizio = -1;
+    for (let k = 0; k < x.length; k++) {
+      if (!Number.isNaN(x[k])) { if (inizio < 0) inizio = k; }
+      else if (inizio >= 0) { seg.push([inizio, k]); inizio = -1; }
+    }
+    if (inizio >= 0) seg.push([inizio, x.length]);
+    return seg;
+  }
+
+  // ---------- Filtro ----------
+  function coefficienti(fc, fs) {
+    const k = Math.tan(Math.PI * fc / fs);
+    const r2 = Math.sqrt(2.0);
+    const norm = 1.0 / (1.0 + r2 * k + k * k);
+    const b0 = k * k * norm;
+    const a1 = 2.0 * (k * k - 1.0) * norm;
+    const a2 = (1.0 - r2 * k + k * k) * norm;
+    return [b0, 2.0 * b0, b0, a1, a2];
+  }
+
+  function unPassaggio(x, c) {
+    const y = new Float64Array(x.length);
+    if (x.length === 0) return y;
+    let x1 = x[0], x2 = x[0], y1 = x[0], y2 = x[0];
+    for (let n = 0; n < x.length; n++) {
+      const v = c[0] * x[n] + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2;
+      x2 = x1; x1 = x[n]; y2 = y1; y1 = v;
+      y[n] = v;
+    }
+    return y;
+  }
+
+  function filtra(x, da, a, out, c, faseZero, pad) {
+    const n = a - da;
+    if (n <= 0) return;
+    if (n < 3) { for (let i = da; i < a; i++) out[i] = x[i]; return; }
+    if (!faseZero) {
+      const y = unPassaggio(x.slice(da, a), c);
+      for (let i = 0; i < n; i++) out[da + i] = y[i];
+      return;
+    }
+    const p = Math.min(pad, n - 1);
+    const est = new Float64Array(n + 2 * p);
+    for (let i = 0; i < n; i++) est[p + i] = x[da + i];
+    for (let j = 1; j <= p; j++) {
+      est[p - j] = 2.0 * x[da] - x[da + j];
+      est[p + n - 1 + j] = 2.0 * x[a - 1] - x[a - 1 - j];
+    }
+    const avanti = unPassaggio(est, c);
+    avanti.reverse();
+    const indietro = unPassaggio(avanti, c);
+    indietro.reverse();
+    for (let i = 0; i < n; i++) out[da + i] = indietro[p + i];
+  }
+
+  function filtraSegmenti(x, segmenti, cfg) {
+    const out = new Float64Array(x.length).fill(NaN);
+    const c = coefficienti(cfg.fcHz, cfg.fsHz);
+    for (const s of segmenti) filtra(x, s[0], s[1], out, c, cfg.faseZero, cfg.padCampioni);
+    return out;
+  }
+
+  // ---------- Statistica ----------
+  function media(v) {
+    if (v.length === 0) return NaN;
+    let s = 0.0;
+    for (const x of v) s += x;
+    return s / v.length;
+  }
+  function ds(v) {
+    if (v.length < 2) return NaN;
+    const m = media(v);
+    let s = 0.0;
+    for (const x of v) s += (x - m) * (x - m);
+    return Math.sqrt(s / (v.length - 1));
+  }
+  function mediana(v) {
+    if (v.length === 0) return NaN;
+    const o = Float64Array.from(v).sort();
+    const m = Math.floor(o.length / 2);
+    return o.length % 2 === 1 ? o[m] : (o[m - 1] + o[m]) / 2.0;
+  }
+  function percentile(v, p) {
+    if (v.length === 0) return NaN;
+    const o = Float64Array.from(v).sort();
+    const pos = p / 100.0 * (o.length - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(lo + 1, o.length - 1);
+    const f = pos - lo;
+    return o[lo] + (o[hi] - o[lo]) * f;
+  }
+
+  // ---------- Eventi ----------
+  function sogliaPicchi(s, da, a, cfg) {
+    const v = s.slice(da, a);
+    const sd = ds(v);
+    const adattiva = media(v) + cfg.kSogliaDs * (Number.isNaN(sd) ? 0.0 : sd);
+    return Math.max(adattiva, cfg.altezzaMinMs2);
+  }
+
+  function picchi(s, da, a, soglia, dMin) {
+    const candidati = [];
+    for (let n = da + 1; n < a - 1; n++) {
+      if (s[n] > s[n - 1] && s[n] >= s[n + 1] && s[n] >= soglia) candidati.push(n);
+    }
+    candidati.sort((p, q) => (s[q] > s[p] ? 1 : s[q] < s[p] ? -1 : p - q));
+    const occupato = new Uint8Array(a - da);
+    const tenuti = [];
+    for (const n of candidati) {
+      if (occupato[n - da]) continue;
+      tenuti.push(n);
+      const lo = Math.max(da, n - dMin + 1);
+      const hi = Math.min(a - 1, n + dMin - 1);
+      for (let j = lo; j <= hi; j++) occupato[j - da] = 1;
+    }
+    tenuti.sort((p, q) => p - q);
+    return tenuti;
+  }
+
+  function passaggiZero(v, da, a, h) {
+    const out = [];
+    let stato = 0;
+    let tz = NaN;
+    for (let n = da; n < a; n++) {
+      if (n > da && v[n - 1] <= 0.0 && v[n] > 0.0) tz = (n - 1) + (-v[n - 1]) / (v[n] - v[n - 1]);
+      if (v[n] > h) { if (stato === -1 && !Number.isNaN(tz)) out.push(tz); stato = 1; }
+      else if (v[n] < -h) stato = -1;
+    }
+    return out;
+  }
+
+  // ---------- Harmonic ratio ----------
+  function ampiezze(x, fCiclo, fs, k) {
+    const n = x.length;
+    const a = new Float64Array(k);
+    for (let h = 1; h <= k; h++) {
+      const fk = h * fCiclo;
+      const w = 2.0 * Math.PI * fk / fs;
+      let re = 0.0, im = 0.0;
+      for (let i = 0; i < n; i++) {
+        const ang = w * i;
+        re += x[i] * Math.cos(ang);
+        im -= x[i] * Math.sin(ang);
+      }
+      a[h - 1] = 2.0 / n * Math.sqrt(re * re + im * im);
+    }
+    return a;
+  }
+  function pariDispari(a) {
+    let pari = 0.0, dispari = 0.0;
+    for (let i = 0; i < a.length; i++) if ((i + 1) % 2 === 0) pari += a[i]; else dispari += a[i];
+    return [pari, dispari];
+  }
+
+  // ---------- Analisi ----------
+  function metrica(valore, unita, n, motivo) {
+    const v = Number.isFinite(valore) ? valore : null;
+    return { valore: v, unita, n, motivo: motivo !== null && motivo !== undefined ? motivo : (v === null ? 'valore non calcolabile' : null) };
+  }
+  const motivoTratti = (cnt) => (cnt === 0 ? 'nessun tratto di cammino accettato' : null);
+  const scegli = (asse, x, y, z) => (asse === 'ax' ? x : asse === 'ay' ? y : z);
+
+  function versoreGravita(gx, gy, gz, da, a) {
+    let sx = 0.0, sy = 0.0, sz = 0.0, cnt = 0;
+    for (let k = da; k < a; k++) {
+      if (Number.isNaN(gx[k]) || Number.isNaN(gy[k]) || Number.isNaN(gz[k])) continue;
+      sx += gx[k]; sy += gy[k]; sz += gz[k]; cnt++;
+    }
+    if (cnt === 0) return null;
+    sx /= cnt; sy /= cnt; sz /= cnt;
+    const norma = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    if (norma === 0.0) return null;
+    return [sx / norma, sy / norma, sz / norma];
+  }
+  function tuttiValidi(x, a, b) { for (let k = a; k < b; k++) if (Number.isNaN(x[k])) return false; return true; }
+  function stessoSegmento(segmenti, p, q) {
+    for (const s of segmenti) {
+      const dp = p >= s[0] && p < s[1];
+      const dq = q >= s[0] && q < s[1];
+      if (dp || dq) return dp && dq;
+    }
+    return false;
+  }
+  function trattoDi(tratti, p) { for (const tr of tratti) if (p >= tr[0] && p < tr[1]) return tr; return null; }
+
+  function cadenza(m, nome, pos, tratti, fs, tempoCammino) {
+    const intervalli = [];
+    let nEventi = 0;
+    for (let i = 0; i < pos.length; i++) {
+      const tr = trattoDi(tratti, pos[i]);
+      if (tr === null) continue;
+      nEventi++;
+      if (i + 1 < pos.length && trattoDi(tratti, pos[i + 1]) === tr) intervalli.push((pos[i + 1] - pos[i]) / fs);
+    }
+    const motivo = tratti.length === 0 ? 'nessun tratto di cammino accettato'
+      : intervalli.length === 0 ? 'nessun intervallo tra eventi nei tratti di cammino' : null;
+    m[`cadenza_${nome}`] = metrica(60.0 / mediana(intervalli), 'passi/min', intervalli.length, motivo);
+    m[`cadenza_${nome}_conteggio`] = metrica(
+      tempoCammino > 0 ? 60.0 * nEventi / tempoCammino : NaN,
+      'passi/min', nEventi, tempoCammino > 0 ? null : 'nessun tratto di cammino accettato');
+  }
+
+  function statisticheTempo(m, nome, v, cfg) {
+    const me = media(v);
+    const d = ds(v);
+    const motivo = v.length < 2 ? 'meno di 2 intervalli nei tratti di cammino' : null;
+    m[`${nome}_media`] = metrica(me, 's', v.length, v.length === 0 ? 'nessun intervallo nei tratti di cammino' : null);
+    m[`${nome}_ds`] = metrica(d, 's', v.length, motivo);
+    const cv = 100.0 * d / me;
+    const motivoCv = motivo !== null ? motivo
+      : (v.length < cfg.cvMinIntervalli ? `attenzione: solo ${v.length} intervalli, sotto il minimo di ${cfg.cvMinIntervalli}` : null);
+    m[`${nome}_cv`] = metrica(cv, '%', v.length, motivoCv);
+  }
+
+  function senzaMedia(x, a, b) {
+    const v = x.slice(a, b);
+    const me = media(v);
+    for (let i = 0; i < v.length; i++) v[i] -= me;
+    return v;
+  }
+
+  function harmonicRatio(m, cfg, fsIn, tratti, pos, ap, ml, vert) {
+    const fs = cfg.fsHz;
+    const lh = arrotonda(cfg.hrFinestraS * fs);
+    const hrAp = [], hrMl = [], hrV = [];
+    let armonicheUsate = -1;
+    let finestreHr = 0;
+    for (const tr of tratti) {
+      let a = tr[0];
+      while (a + lh <= tr[1]) {
+        const b = a + lh;
+        const iv = [];
+        for (let i = 0; i < pos.length - 1; i++) {
+          if (pos[i] >= a && pos[i] < b && pos[i + 1] >= a && pos[i + 1] < b) iv.push((pos[i + 1] - pos[i]) / fs);
+        }
+        if (iv.length > 0) {
+          const fCiclo = 60.0 / mediana(iv) / 120.0;
+          let k = cfg.hrArmoniche;
+          k = Math.min(k, Math.floor(cfg.fcHz / fCiclo));
+          if (fsIn > 0) k = Math.min(k, Math.floor(fsIn / 2.0 / fCiclo));
+          if (k >= 2) {
+            armonicheUsate = armonicheUsate < 0 ? k : Math.min(armonicheUsate, k);
+            const pdAp = pariDispari(ampiezze(senzaMedia(ap, a, b), fCiclo, fs, k));
+            const pdMl = pariDispari(ampiezze(senzaMedia(ml, a, b), fCiclo, fs, k));
+            const pdV = pariDispari(ampiezze(senzaMedia(vert, a, b), fCiclo, fs, k));
+            const r1 = rapporto(pdAp[0], pdAp[1], cfg); if (r1 !== null) hrAp.push(r1);
+            const r2 = rapporto(pdMl[1], pdMl[0], cfg); if (r2 !== null) hrMl.push(r2);
+            const r3 = rapporto(pdV[0], pdV[1], cfg); if (r3 !== null) hrV.push(r3);
+            finestreHr++;
+          }
+        }
+        a = b;
+      }
+    }
+    const motivo = finestreHr === 0 ? `nessuna finestra di ${numeroTesto(cfg.hrFinestraS)} s interamente nel cammino` : null;
+    const motivoAsse = (l) => (motivo !== null ? motivo : (l.length === 0 ? 'denominatore nullo in tutte le finestre' : null));
+    m.hr_ap = metrica(mediana(hrAp), '-', hrAp.length, motivoAsse(hrAp));
+    m.hr_ml = metrica(mediana(hrMl), '-', hrMl.length, motivoAsse(hrMl));
+    m.hr_verticale = metrica(mediana(hrV), '-', hrV.length, motivoAsse(hrV));
+    m.hr_armoniche_usate = metrica(armonicheUsate > 0 ? armonicheUsate : NaN, '-', finestreHr, motivo);
+  }
+
+  // Analisi.rapporto
+  function rapporto(num, den, cfg) {
+    if (den <= cfg.hrDenominatoreMinRelativo * (num + den)) return null;
+    return num / den;
+  }
+
+  // Analisi.analizza
+  function analizza(reg, cfg, codicePaziente) {
+    const fs = cfg.fsHz;
+    const bucoMaxS = cfg.bucoMaxMs / 1000.0;
+    const n = puntiGriglia(reg.t, fs);
+
+    const ax = ricampiona(reg.t, reg.ax, fs, n, bucoMaxS);
+    const ay = ricampiona(reg.t, reg.ay, fs, n, bucoMaxS);
+    const az = ricampiona(reg.t, reg.az, fs, n, bucoMaxS);
+    let axG = null, ayG = null, azG = null;
+    const haGravita = reg.tGravita !== null && reg.tGravita.length > 0;
+    if (haGravita) {
+      axG = ricampiona(reg.tGravita, reg.axG, fs, n, bucoMaxS);
+      ayG = ricampiona(reg.tGravita, reg.ayG, fs, n, bucoMaxS);
+      azG = ricampiona(reg.tGravita, reg.azG, fs, n, bucoMaxS);
+    }
+    const segmenti = segmentiValidi(ax);
+    const [nBuchi, durataBuchi] = buchi(reg.t, bucoMaxS);
+
+    const axF = filtraSegmenti(ax, segmenti, cfg);
+    const ayF = filtraSegmenti(ay, segmenti, cfg);
+    const azF = filtraSegmenti(az, segmenti, cfg);
+    const mag = new Float64Array(n);
+    for (let k = 0; k < n; k++) mag[k] = Math.sqrt(axF[k] * axF[k] + ayF[k] * ayF[k] + azF[k] * azF[k]);
+
+    const vertF = new Float64Array(n).fill(NaN);
+    const vertGrezzo = new Float64Array(n).fill(NaN);
+    const infoSegmenti = [];
+    for (const s of segmenti) {
+      let u = null;
+      if (cfg.asseVerticale === 'gravita' && axG !== null) u = versoreGravita(axG, ayG, azG, s[0], s[1]);
+      let usato;
+      if (u !== null) {
+        usato = 'gravita';
+        for (let k = s[0]; k < s[1]; k++) {
+          vertF[k] = axF[k] * u[0] + ayF[k] * u[1] + azF[k] * u[2];
+          vertGrezzo[k] = ax[k] * u[0] + ay[k] * u[1] + az[k] * u[2];
+        }
+      } else {
+        usato = cfg.asseVerticale === 'gravita' ? cfg.asseVerticaleRipiego : cfg.asseVerticale;
+        const f = scegli(usato, axF, ayF, azF);
+        const g = scegli(usato, ax, ay, az);
+        for (let k = s[0]; k < s[1]; k++) { vertF[k] = f[k]; vertGrezzo[k] = g[k]; }
+      }
+      infoSegmenti.push({ inizio_s: s[0] / fs, fine_s: s[1] / fs, verticale_usato: usato, versore_gravita: u });
+    }
+
+    const dMin = arrotonda(cfg.distanzaMinS * fs);
+    const pk = [];
+    const zero = [];
+    for (const s of segmenti) {
+      const soglia = sogliaPicchi(mag, s[0], s[1], cfg);
+      for (const p of picchi(mag, s[0], s[1], soglia, dMin)) pk.push(p);
+      for (const z of passaggiZero(vertF, s[0], s[1], cfg.isteresiMs2)) zero.push(z);
+    }
+    const posPicchi = pk.slice();
+    const posZero = zero;
+    const posSorgente = cfg.sorgenteEventi === 'picchi' ? posPicchi : posZero;
+
+    // Finestre di cammino
+    const lf = arrotonda(cfg.finestraS * fs);
+    const nFin = Math.floor(n / lf);
+    const accettate = new Array(nFin).fill(false);
+    for (let w = 0; w < nFin; w++) {
+      const a = w * lf, b = a + lf;
+      if (!tuttiValidi(ax, a, b)) continue;
+      let nEv = 0;
+      for (const p of posSorgente) if (p >= a && p < b) nEv++;
+      if (nEv < 2) continue;
+      const intervalli = [];
+      for (let i = 0; i < posSorgente.length - 1; i++) {
+        const p = posSorgente[i], q = posSorgente[i + 1];
+        const dentro = (p >= a && p < b) || (q >= a && q < b);
+        if (dentro && stessoSegmento(segmenti, p, q)) intervalli.push((q - p) / fs);
+      }
+      if (intervalli.length === 0) continue;
+      const cad = 60.0 / mediana(intervalli);
+      accettate[w] = cad >= cfg.cadenzaMin && cad <= cfg.cadenzaMax;
+    }
+    const tratti = [];
+    let w = 0;
+    while (w < nFin) {
+      if (!accettate[w]) { w++; continue; }
+      const inizio = w;
+      while (w < nFin && accettate[w]) w++;
+      tratti.push([inizio * lf, w * lf]);
+    }
+    const nAccettate = accettate.filter((x) => x).length;
+    const tempoCammino = nAccettate * cfg.finestraS;
+
+    const metriche = {};
+    cadenza(metriche, 'picchi', posPicchi, tratti, fs, tempoCammino);
+    cadenza(metriche, 'zero', posZero, tratti, fs, tempoCammino);
+
+    const passi = [], cicli = [];
+    for (let i = 0; i < posSorgente.length - 1; i++) {
+      const tr = trattoDi(tratti, posSorgente[i]);
+      if (tr === null) continue;
+      if (trattoDi(tratti, posSorgente[i + 1]) !== tr) continue;
+      passi.push((posSorgente[i + 1] - posSorgente[i]) / fs);
+      if (i + 2 < posSorgente.length && trattoDi(tratti, posSorgente[i + 2]) === tr) cicli.push((posSorgente[i + 2] - posSorgente[i]) / fs);
+    }
+    statisticheTempo(metriche, 'tempo_passo', passi, cfg);
+    statisticheTempo(metriche, 'tempo_ciclo', cicli, cfg);
+
+    const intervalliPassi = [];
+    for (let i = 0; i < posSorgente.length - 1; i++) {
+      const tr = trattoDi(tratti, posSorgente[i]);
+      if (tr === null) continue;
+      if (trattoDi(tratti, posSorgente[i + 1]) === tr) intervalliPassi.push([posSorgente[i], posSorgente[i + 1]]);
+    }
+    for (const [nome, x] of [['ax', axF], ['ay', ayF], ['az', azF]]) {
+      const massimi = intervalliPassi.map(([p, q]) => {
+        const da = Math.ceil(p), a = Math.floor(q);
+        let mm = 0.0;
+        for (let k = da; k <= a; k++) mm = Math.max(mm, Math.abs(x[k]));
+        return mm;
+      });
+      const motivo = massimi.length === 0 ? 'nessun passo nei tratti di cammino' : null;
+      metriche[`ampiezza_${nome}_mediana`] = metrica(mediana(massimi), 'm/s²', massimi.length, motivo);
+      metriche[`ampiezza_${nome}_p90`] = metrica(percentile(massimi, 90.0), 'm/s²', massimi.length, motivo);
+    }
+    const altezze = pk.filter((p) => trattoDi(tratti, p) !== null).map((p) => mag[p]);
+    metriche.ampiezza_magnitudine_mediana = metrica(mediana(altezze), 'm/s²', altezze.length,
+      altezze.length === 0 ? 'nessun picco nei tratti di cammino' : null);
+
+    for (const [nome, x] of [['ax', axF], ['ay', ayF], ['az', azF]]) {
+      let somma = 0.0, cnt = 0;
+      for (const tr of tratti) {
+        const me = media(x.slice(tr[0], tr[1]));
+        for (let k = tr[0]; k < tr[1]; k++) { somma += (x[k] - me) * (x[k] - me); cnt++; }
+      }
+      metriche[`rms_${nome}`] = metrica(cnt > 0 ? Math.sqrt(somma / cnt) : NaN, 'm/s²', cnt, motivoTratti(cnt));
+    }
+    {
+      let somma = 0.0, cnt = 0;
+      for (const tr of tratti) for (let k = tr[0]; k < tr[1]; k++) { somma += mag[k] * mag[k]; cnt++; }
+      metriche.rms_magnitudine = metrica(cnt > 0 ? Math.sqrt(somma / cnt) : NaN, 'm/s²', cnt, motivoTratti(cnt));
+    }
+
+    const jerkAssi = [0, 0, 0];
+    let cntJerk = 0;
+    [axF, ayF, azF].forEach((x, i) => {
+      let somma = 0.0, cnt = 0;
+      for (const tr of tratti) for (let k = tr[0]; k < tr[1]; k++) {
+        if (k - 1 < 0 || k + 1 >= n || Number.isNaN(x[k - 1]) || Number.isNaN(x[k + 1])) continue;
+        const j = (x[k + 1] - x[k - 1]) * fs / 2.0;
+        somma += j * j; cnt++;
+      }
+      jerkAssi[i] = cnt > 0 ? Math.sqrt(somma / cnt) : NaN;
+      cntJerk = cnt;
+      metriche[`jerk_rms_${ASSI[i]}`] = metrica(jerkAssi[i], 'm/s³', cnt, motivoTratti(cnt));
+    });
+    metriche.jerk_rms = metrica(Math.sqrt(jerkAssi[0] * jerkAssi[0] + jerkAssi[1] * jerkAssi[1] + jerkAssi[2] * jerkAssi[2]),
+      'm/s³', cntJerk, motivoTratti(cntJerk));
+
+    const fsIn = fsIngresso(reg);
+    harmonicRatio(metriche, cfg, fsIn, tratti, posSorgente, scegli(cfg.asseAp, ax, ay, az), scegli(cfg.asseMl, ax, ay, az), vertGrezzo);
+
+    metriche.indice_simmetria = metrica(NaN, '%', 0, 'richiede due sensori');
+
+    const lb = arrotonda(cfg.graficoCadenzaFinestraS * fs);
+    const nBarre = Math.floor((n + lb - 1) / lb);
+    const barre = new Float64Array(nBarre).fill(NaN);
+    const grafico = [];
+    for (let b = 0; b < nBarre; b++) {
+      const a = b * lb, z = a + lb;
+      const ev = posSorgente.filter((p) => p >= a && p < z && trattoDi(tratti, p) !== null);
+      if (ev.length >= 3) {
+        const iv = [];
+        for (let i = 0; i < ev.length - 1; i++) if (trattoDi(tratti, ev[i]) === trattoDi(tratti, ev[i + 1])) iv.push((ev[i + 1] - ev[i]) / fs);
+        if (iv.length > 0) barre[b] = 60.0 / mediana(iv);
+      }
+      grafico.push({ inizio_s: a / fs, cadenza: Number.isFinite(barre[b]) ? barre[b] : null });
+    }
+
+    const risultato = {
+      implementazione: { linguaggio: LINGUAGGIO, versione: VERSIONE },
+      configurazione: cfg.json,
+      ingresso: {
+        formato: reg.formato,
+        codice_paziente: codicePaziente === undefined ? null : codicePaziente,
+        campioni_letti: reg.campioniLetti,
+        campioni: reg.t.length,
+        campioni_scartati: reg.campioniScartati,
+        durata_s: reg.t[reg.t.length - 1],
+        fs_ingresso_misurata_hz: fsIn,
+        fs_analisi_hz: fs,
+        ricampionato_da_bassa_frequenza: fsIn < 95.0,
+        gravita_disponibile: haGravita,
+        buchi: { numero: nBuchi, durata_totale_s: durataBuchi, soglia_ms: cfg.bucoMaxMs },
+      },
+      assi: { verticale_richiesto: cfg.asseVerticale, ap: cfg.asseAp, ml: cfg.asseMl, segmenti: infoSegmenti },
+      eventi: { sorgente: cfg.sorgenteEventi, picchi: pk.length, zero: posZero.length },
+      finestre: {
+        durata_s: cfg.finestraS, totali: nFin, accettate: nAccettate, tempo_cammino_s: tempoCammino,
+        tratti: tratti.map((t) => ({ inizio_s: t[0] / fs, fine_s: t[1] / fs })),
+      },
+      metriche,
+      grafico_cadenza: grafico,
+    };
+    const serie = {
+      fsHz: fs, n, ax, ay, az, axF, ayF, azF, magnitudine: mag, axG, ayG, azG, verticale: vertF,
+      picchi: pk, zero: posZero, finestreAccettate: accettate, campioniFinestra: lf, tratti,
+      cadenzaBarre: barre, campioniBarra: lb,
+    };
+    return { risultato, serie };
+  }
+
+  function analizzaCsv(testo, cfg, codicePaziente) { return analizza(leggiCsv(testo, cfg), cfg, codicePaziente); }
+
+  // ---------- Report (Report.kt) ----------
+  function valoreTesto(v, completo) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') {
+      if (completo) return numeroTesto(v);
+      if (v === Math.round(v) && Math.abs(v) < 1e15) return String(v);
+      return Number(v.toPrecision(4)).toString();
+    }
+    if (typeof v === 'object') return JSON.stringify(v);
+    return String(v);
+  }
+  function intestazione(r, c) {
+    const out = [];
+    out.push(['implementazione', `${r.implementazione.linguaggio} ${r.implementazione.versione}`]);
+    for (const [k, v] of Object.entries(r.ingresso)) out.push([`ingresso.${k}`, valoreTesto(v, c)]);
+    out.push(['assi.verticale_richiesto', r.assi.verticale_richiesto]);
+    out.push(['assi.verticale_usato', [...new Set(r.assi.segmenti.map((s) => s.verticale_usato))].join('/')]);
+    out.push(['assi.ap', r.assi.ap]);
+    out.push(['assi.ml', r.assi.ml]);
+    for (const [k, v] of Object.entries(r.finestre)) if (k !== 'tratti') out.push([`finestre.${k}`, valoreTesto(v, c)]);
+    for (const [k, v] of Object.entries(r.eventi)) out.push([`eventi.${k}`, valoreTesto(v, c)]);
+    const appiattisci = (pref, m) => {
+      for (const [k, v] of Object.entries(m)) {
+        if (v !== null && typeof v === 'object' && !Array.isArray(v)) appiattisci(`${pref}.${k}`, v);
+        else out.push([`${pref}.${k}`, valoreTesto(v, c)]);
+      }
+    };
+    appiattisci('configurazione', r.configurazione);
+    return out;
+  }
+  const csvCampo = (s) => (/[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+  function reportCsv(r) {
+    let s = 'sezione,voce,valore,unita,n,motivo\n';
+    for (const [k, v] of intestazione(r, true)) {
+      const i = k.indexOf('.');
+      const sez = i < 0 ? k : k.slice(0, i);
+      const voce = i < 0 ? k : k.slice(i + 1);
+      s += [sez, voce, v, '', '', ''].map(csvCampo).join(',') + '\n';
+    }
+    for (const [nome, m] of Object.entries(r.metriche)) {
+      s += ['metrica', nome, valoreTesto(m.valore, true), m.unita, valoreTesto(m.n), valoreTesto(m.motivo)].map(csvCampo).join(',') + '\n';
+    }
+    return s;
+  }
+  function reportTesto(r) {
+    let s = 'Analisi del cammino - report\nNon è un dispositivo medico: valori non validi per decisioni cliniche.\n\nMETRICHE\n';
+    for (const [nome, m] of Object.entries(r.metriche)) {
+      s += nome.padEnd(32) + (m.valore === null ? '-' : `${valoreTesto(m.valore)} ${m.unita}`) + `   (n = ${m.n})`;
+      if (m.motivo !== null) s += '   ' + m.motivo;
+      s += '\n';
+    }
+    s += '\nINGRESSO, FINESTRE E CONFIGURAZIONE\n';
+    for (const [k, v] of intestazione(r, false)) s += k.padEnd(40) + v + '\n';
+    return s;
+  }
+
+  return {
+    VERSIONE, config, leggiCsv, analizza, analizzaCsv, fsIngresso,
+    ricampiona, puntiGriglia, segmentiValidi, coefficienti, filtra, filtraSegmenti,
+    media, ds, mediana, percentile, picchi, passaggiZero, ampiezze, pariDispari,
+    reportCsv, reportTesto, valoreTesto,
+  };
+})();
+/* FINE-NUCLEO */
+</script>
+
+<script id="interfaccia">
+(function () {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  const $ = (id) => document.getElementById(id);
+  const cfg = AnalisiCore.config(JSON.parse($('config-analisi').textContent));
+  const COLORI = ['#d32f2f', '#388e3c', '#1976d2', '#5a5a5a'];
+  const SERIE = ['ax', 'ay', 'az', 'magnitudine'];
+  let esito = null, nomeFile = '', gravitaFiltrata = null;
+  const vista = { inizio: 0, durata: 10 };
+
+  // Grafico a bande con asse dei tempi comune (stessa logica di GraficoView in Android).
+  function disegna(canvas, tracce, opz) {
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth, H = canvas.height;
+    canvas.width = W * dpr; canvas.style.height = H + 'px';
+    const g = canvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.font = '11px system-ui';
+    if (!esito || tracce.length === 0) { g.fillStyle = '#666'; g.fillText('Nessun dato', 60, 30); return; }
+    const s = esito.serie, fs = s.fsHz, n = s.n;
+    const a = Math.max(0, Math.floor(vista.inizio * fs));
+    const b = Math.min(n, Math.ceil((vista.inizio + vista.durata) * fs) + 1);
+    const sx = 56, basso = 22, larg = W - sx - 8;
+    const hb = (H - basso) / tracce.length;
+    const xDi = (p) => sx + (p - a) / Math.max(1, b - a - 1) * larg;
+    const minMax = (v) => {
+      let lo = Infinity, hi = -Infinity;
+      for (let k = a; k < b; k++) { const x = v[k]; if (Number.isNaN(x)) continue; if (x < lo) lo = x; if (x > hi) hi = x; }
+      if (lo > hi) { lo = -1; hi = 1; }
+      if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }
+      return [lo, hi];
+    };
+    let comune = null;
+    if (opz && opz.scalaComune) {
+      let lo = Infinity, hi = -Infinity;
+      for (const t of tracce) { const mm = minMax(t.valori); lo = Math.min(lo, mm[0]); hi = Math.max(hi, mm[1]); }
+      comune = [lo, hi];
+    }
+    tracce.forEach((t, i) => {
+      const top = i * hb + 16, bot = (i + 1) * hb - 6;
+      const mm = comune || minMax(t.valori);
+      const yDi = (v) => bot - (v - mm[0]) / (mm[1] - mm[0]) * (bot - top);
+      g.fillStyle = 'rgba(0,160,0,0.15)';
+      for (const e of s.tratti) {
+        if (e[1] <= a || e[0] >= b) continue;
+        g.fillRect(xDi(Math.max(a, e[0])), top, xDi(Math.min(b - 1, e[1])) - xDi(Math.max(a, e[0])), bot - top);
+      }
+      g.strokeStyle = '#999'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(sx, top); g.lineTo(sx, bot); g.lineTo(W - 8, bot); g.stroke();
+      if (mm[0] < 0 && mm[1] > 0) { g.strokeStyle = '#ccc'; g.beginPath(); g.moveTo(sx, yDi(0)); g.lineTo(W - 8, yDi(0)); g.stroke(); }
+      g.fillStyle = '#444';
+      g.fillText(mm[1].toFixed(2), 2, top + 10); g.fillText(mm[0].toFixed(2), 2, bot);
+      g.font = 'bold 12px system-ui'; g.fillStyle = '#000'; g.fillText(t.nome, sx + 6, top - 3); g.font = '11px system-ui';
+      g.strokeStyle = t.colore; g.lineWidth = 1.2;
+      const cpp = (b - a) / larg;
+      g.beginPath();
+      if (cpp <= 1) {
+        let prec = NaN;
+        for (let k = a; k < b; k++) {
+          const v = t.valori[k];
+          if (!Number.isNaN(v)) { if (Number.isNaN(prec)) g.moveTo(xDi(k), yDi(v)); else g.lineTo(xDi(k), yDi(v)); }
+          prec = v;
+        }
+      } else {
+        for (let c = 0; c < Math.floor(larg); c++) {
+          const k0 = a + Math.floor(c * cpp), k1 = Math.min(b, a + Math.floor((c + 1) * cpp) + 1);
+          let lo = Infinity, hi = -Infinity;
+          for (let k = k0; k < k1; k++) { const v = t.valori[k]; if (Number.isNaN(v)) continue; if (v < lo) lo = v; if (v > hi) hi = v; }
+          if (lo <= hi) { g.moveTo(sx + c + 0.5, yDi(hi)); g.lineTo(sx + c + 0.5, yDi(lo) + 1); }
+        }
+      }
+      g.stroke();
+      if (t.marcatori) {
+        g.fillStyle = t.coloreMarcatori;
+        for (const p of t.marcatori) {
+          if (p < a || p >= b) continue;
+          const k = Math.floor(p);
+          const v = (p === k) ? t.valori[k] : t.valori[k] + (t.valori[k + 1] - t.valori[k]) * (p - k);
+          if (Number.isNaN(v)) continue;
+          g.beginPath(); g.arc(xDi(p), yDi(v), 3.5, 0, 2 * Math.PI); g.fill();
+        }
+      }
+    });
+    const t0 = a / fs, t1 = b / fs, grezzo = (t1 - t0) / 6;
+    const e = Math.pow(10, Math.floor(Math.log10(grezzo)));
+    const passo = [1, 2, 5, 10].map((m) => m * e).find((m) => m >= grezzo);
+    g.fillStyle = '#444'; g.strokeStyle = '#eee';
+    for (let tt = Math.ceil(t0 / passo) * passo; tt <= t1; tt += passo) {
+      const x = xDi(tt * fs);
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H - basso); g.stroke();
+      g.fillText(tt.toFixed(1) + ' s', x - 12, H - 6);
+    }
+  }
+
+  function disegnaBarre() {
+    const canvas = $('barre');
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.clientWidth, H = canvas.height;
+    canvas.width = W * dpr; canvas.style.height = H + 'px';
+    const g = canvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.font = '10px system-ui';
+    if (!esito) return;
+    const v = Array.from(esito.serie.cadenzaBarre);
+    const sx = 40, top = 14, bot = H - 22;
+    const max = Math.max(cfg.cadenzaMax + 20, ...v.filter((x) => !Number.isNaN(x)));
+    const y = (c) => bot - c / max * (bot - top);
+    g.strokeStyle = '#999'; g.beginPath(); g.moveTo(sx, top); g.lineTo(sx, bot); g.lineTo(W, bot); g.stroke();
+    g.strokeStyle = '#c87800'; g.fillStyle = '#444';
+    for (const l of [cfg.cadenzaMin, cfg.cadenzaMax]) { g.beginPath(); g.moveTo(sx, y(l)); g.lineTo(W, y(l)); g.stroke(); g.fillText(String(l), 2, y(l) + 4); }
+    g.fillText('passi/min', sx + 4, top - 2);
+    const w = (W - sx - 4) / Math.max(1, v.length);
+    v.forEach((c, i) => {
+      const x0 = sx + i * w + 1;
+      if (!Number.isNaN(c)) {
+        g.fillStyle = '#2196f3'; g.fillRect(x0, y(c), w - 2, bot - y(c));
+        if (w > 22) { g.fillStyle = '#444'; g.fillText(String(Math.trunc(c)), x0 + 2, y(c) - 2); }
+      }
+      if (v.length <= 30 || i % (Math.floor(v.length / 10) + 1) === 0) { g.fillStyle = '#444'; g.fillText(`${Math.trunc(i * cfg.graficoCadenzaFinestraS)}s`, x0, bot + 14); }
+    });
+  }
+
+  function serieAssi() {
+    const s = esito.serie;
+    if ($('gravita').checked && s.axG) {
+      if (!$('filtrato').checked) return [s.axG, s.ayG, s.azG];
+      if (!gravitaFiltrata) {
+        const seg = AnalisiCore.segmentiValidi(s.axG);
+        gravitaFiltrata = [s.axG, s.ayG, s.azG].map((x) => AnalisiCore.filtraSegmenti(x, seg, cfg));
+      }
+      return gravitaFiltrata;
+    }
+    return $('filtrato').checked ? [s.axF, s.ayF, s.azF] : [s.ax, s.ay, s.az];
+  }
+
+  function aggiornaGrafici() {
+    if (!esito) { ['grafico', 'graficoAssi', 'graficoEventi'].forEach((id) => disegna($(id), [])); disegnaBarre(); return; }
+    const s = esito.serie;
+    const a = serieAssi();
+    const suff = ($('gravita').checked ? ' con gravità' : ' senza gravità') + ($('filtrato').checked ? ', filtrato' : '');
+    const mag = new Float64Array(s.n);
+    for (let k = 0; k < s.n; k++) mag[k] = Math.sqrt(a[0][k] * a[0][k] + a[1][k] * a[1][k] + a[2][k] * a[2][k]);
+    const i = Number($('serie').value);
+    disegna($('grafico'), [{ nome: SERIE[i] + suff + ' (m/s²)', valori: i === 3 ? mag : a[i], colore: COLORI[i] }]);
+    disegna($('graficoAssi'), [0, 1, 2].map((j) => ({ nome: SERIE[j] + suff, valori: a[j], colore: COLORI[j] })), { scalaComune: true });
+    disegna($('graficoEventi'), [
+      { nome: 'magnitudine filtrata, senza gravità: picchi', valori: s.magnitudine, colore: COLORI[3], marcatori: s.picchi, coloreMarcatori: '#e00' },
+      { nome: 'asse verticale filtrato: salite per lo zero', valori: s.verticale, colore: COLORI[2], marcatori: s.zero, coloreMarcatori: '#080' },
+    ]);
+    disegnaBarre();
+  }
+
+  function aggiornaVista() {
+    if (!esito) return;
+    const s = esito.serie;
+    const totale = s.n / s.fsHz;
+    const minimo = Math.min(5, totale);
+    vista.durata = minimo + (totale - minimo) * Number($('zoom').value) / 1000;
+    vista.inizio = Math.max(0, (totale - vista.durata) * Number($('posizione').value) / 1000);
+    aggiornaGrafici();
+  }
+
+  function mostra() {
+    const r = esito.risultato, ing = r.ingresso;
+    const usati = [...new Set(r.assi.segmenti.map((s) => s.verticale_usato))].join('/');
+    const vt = AnalisiCore.valoreTesto;
+    $('info').textContent =
+      `File: ${nomeFile}\n` +
+      `Formato ${ing.formato}, frequenza di ingresso ${vt(ing.fs_ingresso_misurata_hz)} Hz, analisi a ${vt(ing.fs_analisi_hz)} Hz\n` +
+      `Durata ${vt(ing.durata_s)} s, buchi ${ing.buchi.numero}, cammino accettato ${vt(r.finestre.tempo_cammino_s)} s\n` +
+      `Asse verticale: ${usati} (richiesto ${r.assi.verticale_richiesto})` +
+      (ing.ricampionato_da_bassa_frequenza ? '\nAttenzione: ingresso sotto 95 Hz, ricampionato a 100 Hz.' : '');
+    $('gravita').disabled = !esito.serie.axG;
+    if (!esito.serie.axG) $('gravita').checked = false;
+    const tab = $('tabella');
+    tab.innerHTML = '';
+    const riga = (celle, th) => {
+      const tr = document.createElement('tr');
+      celle.forEach((c, i) => { const e = document.createElement(th ? 'th' : 'td'); e.textContent = c; if (!th && i === 1) e.className = 'num'; tr.appendChild(e); });
+      tab.appendChild(tr);
+    };
+    riga(['Metrica', 'Valore', 'Unità', 'n / note'], true);
+    for (const [nome, m] of Object.entries(r.metriche)) {
+      riga([nome, m.valore === null ? '-' : vt(m.valore), m.unita, [String(m.n), m.motivo].filter((x) => x !== null).join(' · ')]);
+    }
+    ['espCsv', 'espTxt', 'espJson'].forEach((id) => { $(id).disabled = false; });
+    $('posizione').value = 0; $('zoom').value = 1000;
+    aggiornaVista();
+  }
+
+  function scarica(testo, nome, tipo) {
+    const url = URL.createObjectURL(new Blob([testo], { type: tipo }));
+    const a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const base = () => 'analisi_' + (nomeFile.replace(/\.[^.]*$/, '') || 'sessione');
+
+  $('file').addEventListener('change', (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    nomeFile = f.name;
+    $('info').textContent = `Analisi di ${f.name} in corso…`;
+    f.text().then((testo) => {
+      try {
+        esito = AnalisiCore.analizzaCsv(testo, cfg, null);
+        gravitaFiltrata = null;
+        mostra();
+      } catch (e) {
+        $('info').textContent = 'Errore: ' + e.message;
+      }
+    });
+  });
+  $('posizione').addEventListener('input', aggiornaVista);
+  $('zoom').addEventListener('input', aggiornaVista);
+  ['serie', 'gravita', 'filtrato'].forEach((id) => $(id).addEventListener('change', aggiornaGrafici));
+  window.addEventListener('resize', aggiornaGrafici);
+  $('espCsv').addEventListener('click', () => scarica(AnalisiCore.reportCsv(esito.risultato), base() + '.csv', 'text/csv'));
+  $('espTxt').addEventListener('click', () => scarica(AnalisiCore.reportTesto(esito.risultato), base() + '.txt', 'text/plain'));
+  $('espJson').addEventListener('click', () => scarica(JSON.stringify(esito.risultato, null, 2), base() + '.json', 'application/json'));
+  aggiornaGrafici();
+})();
+</script>
+</body>
+</html>

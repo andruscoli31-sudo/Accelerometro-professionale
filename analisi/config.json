@@ -43,7 +43,8 @@
   },
   "harmonic_ratio": {
     "finestra_s": 10,
-    "armoniche": 10
+    "armoniche": 10,
+    "denominatore_min_relativo": 1e-9
   },
   "grafico_cadenza": {
     "finestra_s": 10

@@ -394,6 +394,7 @@ object Analisi {
         val hrMl = ArrayList<Double>()
         val hrV = ArrayList<Double>()
         var armonicheUsate = -1
+        var finestreHr = 0
         for (tr in tratti) {
             var a = tr[0]
             while (a + lh <= tr[1]) {
@@ -412,19 +413,27 @@ object Analisi {
                         val pdAp = HarmonicRatio.pariDispari(HarmonicRatio.ampiezze(senzaMedia(ap, a, b), fCiclo, fs, k))
                         val pdMl = HarmonicRatio.pariDispari(HarmonicRatio.ampiezze(senzaMedia(ml, a, b), fCiclo, fs, k))
                         val pdV = HarmonicRatio.pariDispari(HarmonicRatio.ampiezze(senzaMedia(vert, a, b), fCiclo, fs, k))
-                        hrAp.add(pdAp[0] / pdAp[1])
-                        hrMl.add(pdMl[1] / pdMl[0])
-                        hrV.add(pdV[0] / pdV[1])
+                        rapporto(pdAp[0], pdAp[1], cfg)?.let { hrAp.add(it) }
+                        rapporto(pdMl[1], pdMl[0], cfg)?.let { hrMl.add(it) }
+                        rapporto(pdV[0], pdV[1], cfg)?.let { hrV.add(it) }
+                        finestreHr++
                     }
                 }
                 a = b
             }
         }
-        val motivo = if (hrAp.isEmpty()) "nessuna finestra di ${cfg.hrFinestraS} s interamente nel cammino" else null
-        m["hr_ap"] = metrica(Statistica.mediana(hrAp.toDoubleArray()), "-", hrAp.size, motivo)
-        m["hr_ml"] = metrica(Statistica.mediana(hrMl.toDoubleArray()), "-", hrMl.size, motivo)
-        m["hr_verticale"] = metrica(Statistica.mediana(hrV.toDoubleArray()), "-", hrV.size, motivo)
-        m["hr_armoniche_usate"] = metrica(if (armonicheUsate > 0) armonicheUsate.toDouble() else Double.NaN, "-", hrAp.size, motivo)
+        val motivo = if (finestreHr == 0) "nessuna finestra di ${Json.numero(cfg.hrFinestraS)} s interamente nel cammino" else null
+        fun motivoAsse(l: List<Double>) = motivo ?: if (l.isEmpty()) "denominatore nullo in tutte le finestre" else null
+        m["hr_ap"] = metrica(Statistica.mediana(hrAp.toDoubleArray()), "-", hrAp.size, motivoAsse(hrAp))
+        m["hr_ml"] = metrica(Statistica.mediana(hrMl.toDoubleArray()), "-", hrMl.size, motivoAsse(hrMl))
+        m["hr_verticale"] = metrica(Statistica.mediana(hrV.toDoubleArray()), "-", hrV.size, motivoAsse(hrV))
+        m["hr_armoniche_usate"] = metrica(if (armonicheUsate > 0) armonicheUsate.toDouble() else Double.NaN, "-", finestreHr, motivo)
+    }
+
+    /** Rapporto num/den, oppure null se il denominatore è trascurabile (rapporto numericamente instabile). */
+    private fun rapporto(num: Double, den: Double, cfg: ConfigAnalisi): Double? {
+        if (den <= cfg.hrDenominatoreMinRelativo * (num + den)) return null
+        return num / den
     }
 
     private fun senzaMedia(x: DoubleArray, a: Int, b: Int): DoubleArray {

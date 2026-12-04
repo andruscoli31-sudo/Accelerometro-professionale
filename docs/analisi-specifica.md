@@ -304,7 +304,7 @@ Tutti i parametri sono in un solo file `analisi/config.json`, letto sia da Kotli
   "eventi": { "sorgente": "picchi" },
   "finestre": { "durata_s": 2, "cadenza_min": 60, "cadenza_max": 140 },
   "statistiche": { "cv_min_intervalli": 20 },
-  "harmonic_ratio": { "finestra_s": 10, "armoniche": 10 },
+  "harmonic_ratio": { "finestra_s": 10, "armoniche": 10, "denominatore_min_relativo": 1e-9 },
   "grafico_cadenza": { "finestra_s": 10 }
 }
 ```
@@ -402,4 +402,5 @@ Segnali generati nel test, non dati inventati spacciati per registrazioni.
 | Asse verticale predefinito: proiezione sulla gravità, ripiego `az` | Decisione D1 ancora aperta: la gravità è indipendente dall'orientamento del telefono; il ripiego mantiene la richiesta originale (`az`) quando la gravità manca |
 | Nuovo parametro `statistiche.cv_min_intervalli = 20` | Rischio 7: il CV con pochi intervalli viene riportato con un avviso |
 | Campioni esattamente sulla griglia validi anche al bordo di un buco | Prima un buco invalidava anche il suo estremo, che è un campione reale |
+| HR di una finestra scartato se il denominatore è ≤ 1e-9 · (pari + dispari) (`harmonic_ratio.denominatore_min_relativo`) | Con un segnale perfettamente simmetrico il denominatore è solo rumore numerico (≈10⁻¹⁶) e il rapporto (≈10¹⁵) non ha senso né è riproducibile tra Kotlin e JS |
 | Nuova metrica `hr_armoniche_usate` | Dichiara quante armoniche sono state effettivamente usate (sezione 5.7, punto 5) |

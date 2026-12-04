@@ -33,6 +33,7 @@ data class ConfigAnalisi(
     val cvMinIntervalli: Int,
     val hrFinestraS: Double,
     val hrArmoniche: Int,
+    val hrDenominatoreMinRelativo: Double,
     val graficoCadenzaFinestraS: Double,
     /** Copia del JSON letto, riportata integralmente in ogni risultato. */
     val json: Map<String, Any?>,
@@ -103,6 +104,7 @@ data class ConfigAnalisi(
                 cvMinIntervalli = intero("statistiche", "cv_min_intervalli"),
                 hrFinestraS = num("harmonic_ratio", "finestra_s"),
                 hrArmoniche = intero("harmonic_ratio", "armoniche"),
+                hrDenominatoreMinRelativo = num("harmonic_ratio", "denominatore_min_relativo"),
                 graficoCadenzaFinestraS = num("grafico_cadenza", "finestra_s"),
                 json = radice,
             )
