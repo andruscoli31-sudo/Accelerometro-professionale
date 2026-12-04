@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Accelerometro</string>
+    <string name="etichetta_codice">Codice paziente anonimo</string>
+    <string name="hint_codice">PT_001</string>
+    <string name="avvia">Avvia</string>
+    <string name="ferma">Ferma</string>
+    <string name="esporta">Esporta ultima sessione</string>
+    <string name="stato_pronto">Pronto. Inserisci il codice (PT_ e tre cifre) e premi Avvia.</string>
+    <string name="stato_registrazione">Registrazione in corso: %1$s</string>
+    <string name="stato_chiusura">Salvataggio in corso…</string>
+    <string name="stato_salvata">Sessione salvata: %1$s (%2$d campioni)</string>
+    <string name="errore_codice">Codice non valido: usa PT_ seguito da tre cifre (es. PT_001). Niente nomi.</string>
+    <string name="errore_sensore">Il telefono non ha l\'accelerazione lineare (TYPE_LINEAR_ACCELERATION): registrazione non possibile.</string>
+    <string name="errore_salvataggio">Errore nel salvataggio: %1$s</string>
+    <string name="nessuna_sessione">Nessuna sessione da esportare.</string>
+    <string name="titolo_condivisione">Esporta sessione</string>
+    <string name="salute_vuota">—</string>
+    <string name="salute_riga">%1$s: %2$.1f Hz (ultimi 2 s %3$.1f Hz), buchi &gt; 20 ms: %4$d (max %5$.1f ms), campioni %6$d</string>
+    <string name="avviso_frequenza">ATTENZIONE: frequenza sotto 95 Hz</string>
+    <string name="avviso_buchi">Buchi oltre 20 ms: %1$d</string>
+    <string name="spiegazione">Tieni l\'app aperta e lo schermo acceso durante la registrazione.</string>
+</resources>
