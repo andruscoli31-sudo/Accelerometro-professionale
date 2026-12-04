@@ -1,6 +1,7 @@
 package it.accelerometro
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -9,6 +10,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import it.accelerometro.analisi.AnalisiActivity
 import it.accelerometro.sensing.AsyncSampleWriter
 import it.accelerometro.sensing.HealthReport
 import it.accelerometro.sensing.SensorSource
@@ -74,6 +76,12 @@ class MainActivity : Activity() {
 
         pulsanteAvviaFerma.setOnClickListener { if (sessione == null) avvia() else ferma() }
         pulsanteEsporta.setOnClickListener { esporta() }
+        findViewById<Button>(R.id.pulsanteAnalisi).setOnClickListener {
+            if (sessione != null || inChiusura) return@setOnClickListener
+            val i = Intent(this, AnalisiActivity::class.java)
+            ultimaCartella?.let { i.putExtra("sessione", it.name) }
+            startActivity(i)
+        }
         aggiornaPulsanti()
     }
 

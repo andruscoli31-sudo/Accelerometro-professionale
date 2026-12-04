@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Blocca ogni connessione di rete dalla pagina: l'analisi resta nel browser. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<title>Analisi del cammino</title>
+<style>
+  :root { --sfondo: #f7f7f5; --carta: #ffffff; --testo: #1d1d1f; --tenue: #6b6b70; --bordo: #dcdcd8;
+          --c1: #2f6fde; --c2: #d4572a; --c3: #1f9d6b; --c4: #8a55c9; --scarto: rgba(140,140,140,0.16); --buco: rgba(212,87,42,0.18); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--sfondo); color: var(--testo); }
+  header { padding: 18px 20px 6px; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  .nota { color: var(--tenue); font-size: 13px; }
+  main { padding: 8px 20px 40px; display: grid; gap: 14px; max-width: 1200px; }
+  section { background: var(--carta); border: 1px solid var(--bordo); border-radius: 10px; padding: 14px 16px; }
+  .riga { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  label { font-size: 14px; }
+  select, button, input[type=file] { font: inherit; }
+  button { padding: 6px 12px; border: 1px solid var(--bordo); background: #fafafa; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #f0f0ee; }
+  canvas { width: 100%; display: block; border-radius: 6px; background: #fff; }
+  .legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--tenue); margin: 4px 0 6px; }
+  .legenda i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 5px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td, th { padding: 4px 8px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .errore { color: #b00020; font-weight: 600; }
+  .avviso { background: #fff7e0; border: 1px solid #f0d78c; padding: 8px 10px; border-radius: 6px; font-size: 14px; }
+  details summary { cursor: pointer; color: var(--tenue); }
+  .nascosto { display: none; }
+  input[type=range] { width: 260px; }
+  @media print {
+    header .riga, .controlli, button, input { display: none !important; }
+    section { break-inside: avoid; border: none; }
+    body { background: #fff; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Analisi del cammino</h1>
+  <div class="nota">Versione web per prove rapide. Stesso algoritmo dell'app Android (docs/analisi-specifica.md).
+    Tutto avviene nel browser: nessun dato viene inviato in rete. Strumento di ricerca, non dispositivo medico.</div>
+</header>
+<main>
+  <section>
+    <h2>File</h2>
+    <div class="riga">
+      <input type="file" id="file" accept=".csv,.zip,text/csv,application/zip">
+      <span class="nota">samples.csv dell'app (t_ns, sensor_id, …), zip esportato dall'app, oppure CSV web (t_ms, ax, ay, az, [agx, agy, agz]).</span>
+    </div>
+    <div id="stato" class="nota" style="margin-top:8px">Nessun file caricato.</div>
+    <div id="avvisi"></div>
+  </section>
+
+  <div id="risultati" class="nascosto">
+    <section>
+      <h2>Metriche della sessione</h2>
+      <table id="tabella"></table>
+      <details style="margin-top:10px"><summary>Dettaglio completo, qualità e configurazione</summary><table id="dettaglio"></table></details>
+      <div class="riga" style="margin-top:12px">
+        <button id="esportaCsv">Esporta report CSV</button>
+        <button id="esportaTesto">Esporta report testo</button>
+        <button id="esportaJson">Esporta risultato JSON</button>
+        <button id="stampa">Stampa / salva PDF</button>
+      </div>
+    </section>
+
+    <section class="controlli">
+      <h2>Intervallo di tempo (comune a tutti i grafici)</h2>
+      <div class="riga">
+        <label>Inizio <input type="range" id="inizio" min="0" max="1000" value="0"></label>
+        <label>Durata <input type="range" id="durata" min="5" max="1000" value="1000"></label>
+        <span id="intervallo" class="nota"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Accelerazione</h2>
+      <div class="riga controlli">
+        <label>Segnale
+          <select id="segnale">
+            <option value="m">Magnitudine</option><option value="x">ax</option><option value="y">ay</option><option value="z">az</option>
+            <option value="v">Verticale (V)</option><option value="ap">Antero-posteriore (AP)</option><option value="ml">Medio-laterale (ML)</option>
+          </select></label>
+        <label><input type="checkbox" id="gravita"> con gravità</label>
+      </div>
+      <div class="legenda" id="legenda1"></div>
+      <canvas id="grafico1" height="220"></canvas>
+    </section>
+
+    <section>
+      <h2>Grafico scomposto per asse</h2>
+      <div class="riga controlli">
+        <label>Assi <select id="terna"><option value="tel">ax, ay, az (telefono)</option><option value="anat">V, AP, ML (stimati)</option></select></label>
+        <label><input type="checkbox" id="gravita3"> con gravità</label>
+      </div>
+      <canvas id="grafico2" height="330"></canvas>
+    </section>
+
+    <section>
+      <h2>Passi rilevati</h2>
+      <div class="legenda">
+        <span><i style="background:var(--c1)"></i>magnitudine e picchi (metodo A)</span>
+        <span><i style="background:var(--c3)"></i>verticale e passaggi per lo zero (metodo B)</span>
+        <span><i style="background:var(--scarto);height:10px"></i>finestra non accettata</span>
+        <span><i style="background:var(--buco);height:10px"></i>buco nei dati</span>
+      </div>
+      <canvas id="grafico3" height="300"></canvas>
+    </section>
+
+    <section>
+      <h2>Cadenza nel tempo (blocchi da 10 s)</h2>
+      <div class="legenda"><span><i style="background:var(--c1);height:10px"></i>metodo A (picchi)</span><span><i style="background:var(--c3);height:10px"></i>metodo B (zero)</span></div>
+      <canvas id="grafico4" height="220"></canvas>
+    </section>
+  </div>
+</main>
+
+<script src="analisi-core.js"></script>
+<script>
+"use strict";
+(function () {
+  var C = window.AnalisiCore;
+  var $ = function (id) { return document.getElementById(id); };
+  var stato = { r: null, nome: "", meta: null };
+  var colori = ["#2f6fde", "#d4572a", "#1f9d6b", "#8a55c9"];
+
+  // ---------- lettura dei file (CSV o zip dell'app, senza librerie)
+  function leggiZip(buffer) {
+    var dv = new DataView(buffer), u8 = new Uint8Array(buffer);
+    var fine = -1;
+    for (var i = buffer.byteLength - 22; i >= 0 && i > buffer.byteLength - 70000; i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { fine = i; break; }
+    }
+    if (fine < 0) return Promise.reject(new Error("zip non valido"));
+    var n = dv.getUint16(fine + 10, true), p = dv.getUint32(fine + 16, true);
+    var voci = [];
+    for (var k = 0; k < n; k++) {
+      var metodo = dv.getUint16(p + 10, true), comp = dv.getUint32(p + 20, true);
+      var ln = dv.getUint16(p + 28, true), le = dv.getUint16(p + 30, true), lc = dv.getUint16(p + 32, true);
+      var off = dv.getUint32(p + 42, true);
+      var nome = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + ln));
+      voci.push({ nome: nome, metodo: metodo, comp: comp, off: off });
+      p += 46 + ln + le + lc;
+    }
+    function estrai(v) {
+      var inizio = v.off + 30 + dv.getUint16(v.off + 26, true) + dv.getUint16(v.off + 28, true);
+      var dati = u8.subarray(inizio, inizio + v.comp);
+      if (v.metodo === 0) return Promise.resolve(new TextDecoder().decode(dati));
+      if (v.metodo !== 8) return Promise.reject(new Error("compressione zip non supportata"));
+      if (typeof DecompressionStream === "undefined") return Promise.reject(new Error("questo browser non sa aprire gli zip: estrai samples.csv e caricalo"));
+      var s = new Blob([dati]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return new Response(s).text();
+    }
+    var csv = voci.filter(function (v) { return /(^|\/)samples\.csv$/.test(v.nome); })[0];
+    var meta = voci.filter(function (v) { return /(^|\/)meta\.json$/.test(v.nome); })[0];
+    if (!csv) return Promise.reject(new Error("lo zip non contiene samples.csv"));
+    return Promise.all([estrai(csv), meta ? estrai(meta) : Promise.resolve(null)]);
+  }
+
+  $("file").addEventListener("change", function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    $("stato").textContent = "Analisi in corso…";
+    $("avvisi").innerHTML = "";
+    var p = /\.zip$/i.test(f.name)
+      ? f.arrayBuffer().then(leggiZip)
+      : f.text().then(function (t) { return [t, null]; });
+    p.then(function (x) {
+      var t0 = performance.now();
+      var reg = C.leggiCsv(x[0]);
+      var r = C.analizza(reg);
+      var ms = performance.now() - t0;
+      stato.r = r; stato.nome = f.name;
+      stato.meta = x[1] ? JSON.parse(x[1]) : null;
+      $("stato").textContent = f.name + " — " + r.qualita.campioni + " punti a " + r.configurazione.fs_griglia_hz +
+        " Hz (originale " + C.formatta(r.configurazione.frequenza_originale_hz) + " Hz, sorgente " + r.configurazione.sorgente +
+        ", assi " + r.configurazione.assi + "). Analisi in " + Math.round(ms) + " ms.";
+      mostraAvvisi(r);
+      mostraTabelle(r);
+      $("risultati").classList.remove("nascosto");
+      $("gravita").disabled = $("gravita3").disabled = r.serie.gravM === null;
+      if (r.serie.gravM === null) { $("gravita").checked = $("gravita3").checked = false; }
+      $("inizio").value = 0; $("durata").value = 1000;
+      disegna();
+    }).catch(function (err) {
+      $("stato").innerHTML = '<span class="errore">' + String(err.message || err).replace(/</g, "&lt;") + "</span>";
+      $("risultati").classList.add("nascosto");
+    });
+  });
+
+  function mostraAvvisi(r) {
+    var a = [];
+    if (r.configurazione.sorgente === "web") a.push("Dati dal browser a circa " + C.formatta(r.configurazione.frequenza_originale_hz) + " Hz: risultati non mescolabili con quelli dell'app senza indicarlo.");
+    if (r.configurazione.assi === "telefono") a.push("Accelerazione con gravità assente: V, AP e ML sono gli assi del telefono (" + r.configurazione.asse_telefono_v + ", " + r.configurazione.asse_telefono_ap + ", " + r.configurazione.asse_telefono_ml + "), non stimati.");
+    if (r.qualita.finestre_accettate === 0) a.push("Nessuna finestra di cammino accettata (cadenza fuori " + r.configurazione.cadenza_min + "–" + r.configurazione.cadenza_max + " passi/min o dati con buchi): le metriche non sono calcolabili.");
+    if (r.qualita.buchi > 0) a.push(r.qualita.buchi + " buchi nei dati originali: le finestre che li contengono sono escluse.");
+    var mA = r.metriche.cadenza_picchi, mB = r.metriche.cadenza_zero;
+    if (mA !== null && mB !== null && Math.abs(mA - mB) > 5) a.push("I due metodi di conteggio differiscono di più di 5 passi/min: risultato da verificare.");
+    $("avvisi").innerHTML = a.map(function (x) { return '<div class="avviso" style="margin-top:8px">' + x + "</div>"; }).join("");
+  }
+
+  function riga(celle) { return "<tr>" + celle.map(function (c, i) { return i === 1 ? '<td class="num">' + c + "</td>" : "<td>" + c + "</td>"; }).join("") + "</tr>"; }
+  function mostraTabelle(r) {
+    $("tabella").innerHTML = "<tr><th>Metrica</th><th style='text-align:right'>Valore</th><th>Unità</th></tr>" +
+      C.principali(r).map(function (p) { return riga(p); }).join("") +
+      riga(["Finestre di cammino accettate", r.qualita.finestre_accettate + " / " + r.qualita.finestre_totali, ""]) +
+      riga(["Durata del cammino analizzato", C.formatta(r.qualita.durata_cammino_s), "s"]);
+    var tutte = [];
+    (function visita(sez, pref, m) {
+      for (var k in m) {
+        var v = m[k], nome = pref ? pref + "." + k : k;
+        if (v !== null && typeof v === "object" && !Array.isArray(v)) visita(sez, nome, v);
+        else tutte.push([sez + " · " + nome, C.formatta(v), ""]);
+      }
+    })("", "", { metriche: r.metriche, qualita: r.qualita, configurazione: r.configurazione });
+    $("dettaglio").innerHTML = tutte.map(function (p) { return riga([p[0].replace(/^ · /, ""), p[1], ""]); }).join("");
+  }
+
+  // ---------- esportazione (download locale, nessun invio)
+  function intestazione() {
+    var h = { file: stato.nome, data_analisi: new Date().toISOString() };
+    if (stato.meta) { h.codice_paziente = stato.meta.codice_paziente; h.data_registrazione = stato.meta.data_inizio; h.dispositivo = stato.meta.dispositivo; }
+    return h;
+  }
+  function scarica(nome, testo, tipo) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([testo], { type: tipo }));
+    a.download = nome;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  function base() { return stato.nome.replace(/\.(csv|zip)$/i, "") + "_analisi"; }
+  $("esportaCsv").onclick = function () { scarica(base() + ".csv", C.reportCsv(stato.r, intestazione()), "text/csv"); };
+  $("esportaTesto").onclick = function () { scarica(base() + ".txt", C.reportTesto(stato.r, intestazione()), "text/plain"); };
+  $("esportaJson").onclick = function () { scarica(base() + ".json", JSON.stringify(C.perJson(stato.r), null, 2), "application/json"); };
+  $("stampa").onclick = function () { window.print(); };
+
+  // ---------- grafici su canvas
+  function finestraTempo() {
+    var s = stato.r.serie, tot = (s.n - 1) * s.dt;
+    var durata = Math.max(2, tot * $("durata").value / 1000);
+    var inizio = (tot - durata) * $("inizio").value / 1000;
+    $("intervallo").textContent = C.formatta(inizio) + " – " + C.formatta(inizio + durata) + " s";
+    return [s.inizio + inizio, s.inizio + inizio + durata];
+  }
+
+  function prepara(canvas) {
+    var dpr = window.devicePixelRatio || 1;
+    var w = canvas.clientWidth, h = canvas.getAttribute("height") | 0;
+    canvas.style.height = h + "px";
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    var g = canvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.font = "11px system-ui, sans-serif";
+    return { g: g, w: w, h: h };
+  }
+
+  /** Disegna una traccia in [y0, y0+alt) con asse del tempo [ta, tb]; restituisce la funzione t→x e v→y. */
+  function traccia(g, w, y0, alt, ta, tb, serie, colore, etichetta, opz) {
+    var s = stato.r.serie, sx = 46, dx = 8, larg = w - sx - dx;
+    var k0 = Math.max(0, Math.floor((ta - s.inizio) / s.dt)), k1 = Math.min(s.n - 1, Math.ceil((tb - s.inizio) / s.dt));
+    var min = Infinity, max = -Infinity, k;
+    for (k = k0; k <= k1; k++) { if (serie[k] < min) min = serie[k]; if (serie[k] > max) max = serie[k]; }
+    if (!(max > min)) { max = min + 1; min -= 1; }
+    var marg = (max - min) * 0.08; min -= marg; max += marg;
+    var X = function (t) { return sx + (t - ta) / (tb - ta) * larg; };
+    var Y = function (v) { return y0 + alt - (v - min) / (max - min) * alt; };
+    // finestre non accettate e buchi
+    var r = stato.r, winN = Math.round(r.configurazione.finestra_cammino_s * r.configurazione.fs_griglia_hz);
+    g.fillStyle = "rgba(140,140,140,0.13)";
+    for (var wi = 0; wi < r.finestreAccettate.length; wi++) {
+      if (r.finestreAccettate[wi]) continue;
+      var xa = X(s.inizio + wi * winN * s.dt), xb = X(s.inizio + (wi + 1) * winN * s.dt);
+      if (xb > sx && xa < w - dx) g.fillRect(Math.max(xa, sx), y0, Math.min(xb, w - dx) - Math.max(xa, sx), alt);
+    }
+    g.fillStyle = "rgba(212,87,42,0.20)";
+    for (k = k0; k <= k1; k++) if (s.inBuco[k]) g.fillRect(X(s.inizio + k * s.dt) - 1, y0, 2, alt);
+    // griglia e zero
+    g.strokeStyle = "#ececec"; g.lineWidth = 1; g.fillStyle = "#777";
+    var nq = alt < 120 ? 2 : 4;
+    for (var q = 0; q <= nq; q++) {
+      var v = min + (max - min) * q / nq, y = Y(v);
+      g.beginPath(); g.moveTo(sx, y); g.lineTo(w - dx, y); g.stroke();
+      g.fillText(v.toFixed(Math.abs(max - min) < 5 ? 2 : 1).replace(".", ","), 2, y + 4);
+    }
+    if (min < 0 && max > 0) { g.strokeStyle = "#bbb"; g.beginPath(); g.moveTo(sx, Y(0)); g.lineTo(w - dx, Y(0)); g.stroke(); }
+    // segnale: min/max per pixel
+    g.strokeStyle = colore; g.lineWidth = 1.2; g.beginPath();
+    var perPx = (k1 - k0) / larg;
+    if (perPx <= 2) {
+      for (k = k0; k <= k1; k++) { var px = X(s.inizio + k * s.dt), py = Y(serie[k]); if (k === k0) g.moveTo(px, py); else g.lineTo(px, py); }
+    } else {
+      for (var p = 0; p < larg; p++) {
+        var a = k0 + Math.floor(p * perPx), b = Math.min(k1, k0 + Math.floor((p + 1) * perPx));
+        var lo = Infinity, hi = -Infinity;
+        for (k = a; k <= b; k++) { if (serie[k] < lo) lo = serie[k]; if (serie[k] > hi) hi = serie[k]; }
+        g.moveTo(sx + p + 0.5, Y(hi)); g.lineTo(sx + p + 0.5, Y(lo));
+      }
+    }
+    g.stroke();
+    g.fillStyle = colore; g.font = "600 12px system-ui, sans-serif";
+    g.fillText(etichetta, sx + 6, y0 + 13);
+    g.font = "11px system-ui, sans-serif";
+    if (opz && opz.marcatori) {
+      g.fillStyle = opz.coloreMarcatori || colore;
+      opz.marcatori.indici.forEach(function (ki, j) {
+        var t = opz.marcatori.tempi[j];
+        if (t < ta || t > tb) return;
+        var xm = X(t), ym = Y(opz.valoreMarcatore ? opz.valoreMarcatore(ki, t) : serie[ki]);
+        g.beginPath();
+        if (opz.forma === "triangolo") { g.moveTo(xm, ym - 6); g.lineTo(xm - 5, ym + 3); g.lineTo(xm + 5, ym + 3); g.closePath(); }
+        else g.arc(xm, ym, 3.5, 0, 2 * Math.PI);
+        g.fill();
+      });
+    }
+    return { X: X, Y: Y, sx: sx, dx: dx };
+  }
+
+  function asseTempo(g, w, y, ta, tb, X) {
+    g.fillStyle = "#666"; g.strokeStyle = "#ccc";
+    var passo = [0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300].filter(function (p) { return (tb - ta) / p <= 10; })[0] || 600;
+    for (var t = Math.ceil(ta / passo) * passo; t <= tb; t += passo) {
+      var x = X(t);
+      g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x, y); g.stroke();
+      g.fillText(String(Math.round(t * 10) / 10).replace(".", ",") + " s", x - 12, y + 12);
+    }
+  }
+
+  function serieDi(nome, conGravita) {
+    var s = stato.r.serie;
+    if (conGravita && s.gravM !== null) return { m: s.gravM, x: s.gravX, y: s.gravY, z: s.gravZ }[nome] || null;
+    return { m: s.linM, x: s.linX, y: s.linY, z: s.linZ, v: s.v, ap: s.ap, ml: s.ml }[nome];
+  }
+  var NOMI = { m: "magnitudine", x: "ax", y: "ay", z: "az", v: "V", ap: "AP", ml: "ML" };
+
+  function disegna() {
+    if (!stato.r) return;
+    var r = stato.r, tw = finestraTempo(), ta = tw[0], tb = tw[1];
+    var s = r.serie;
+
+    // 1. selettore
+    var nome = $("segnale").value, conG = $("gravita").checked;
+    var anat = nome === "v" || nome === "ap" || nome === "ml";
+    $("gravita").disabled = s.gravM === null || anat;
+    var dati = serieDi(nome, conG && !anat);
+    var c1 = prepara($("grafico1"));
+    var t1 = traccia(c1.g, c1.w, 8, c1.h - 30, ta, tb, dati, colori[0], NOMI[nome] + ((conG && !anat) ? " con gravità" : " senza gravità") + " (m/s²)");
+    asseTempo(c1.g, c1.w, c1.h - 14, ta, tb, t1.X);
+    $("legenda1").innerHTML = "<span>filtro " + r.configurazione.filtro_tipo + " " + r.configurazione.filtro_ordine + "° ordine, " +
+      r.configurazione.filtro_fc_hz + " Hz, fase zero; griglia " + r.configurazione.fs_griglia_hz + " Hz</span>";
+
+    // 2. scomposto
+    var terna = $("terna").value, conG3 = $("gravita3").checked && terna === "tel" && s.gravM !== null;
+    $("gravita3").disabled = s.gravM === null || terna !== "tel";
+    var nomi3 = terna === "tel" ? ["x", "y", "z"] : ["v", "ap", "ml"];
+    var c2 = prepara($("grafico2")), alt = (c2.h - 30) / 3, tt;
+    nomi3.forEach(function (n, i) {
+      tt = traccia(c2.g, c2.w, 4 + i * alt, alt - 8, ta, tb, serieDi(n, conG3), colori[i], NOMI[n] + " (m/s²)");
+    });
+    asseTempo(c2.g, c2.w, c2.h - 14, ta, tb, tt.X);
+
+    // 3. picchi e zeri
+    var c3 = prepara($("grafico3")), a3 = (c3.h - 30) / 2;
+    traccia(c3.g, c3.w, 4, a3 - 8, ta, tb, s.linM, colori[0], "magnitudine (m/s²) · picchi", { marcatori: r.picchi, coloreMarcatori: "#d4572a" });
+    var t3 = traccia(c3.g, c3.w, 4 + a3, a3 - 8, ta, tb, s.v, colori[2], "verticale (m/s²) · passaggi per lo zero",
+      { marcatori: r.zeri, coloreMarcatori: "#d4572a", forma: "triangolo", valoreMarcatore: function () { return 0; } });
+    asseTempo(c3.g, c3.w, c3.h - 14, ta, tb, t3.X);
+
+    // 4. cadenza a barre
+    var c4 = prepara($("grafico4")), g = c4.g, sx = 46, larg = c4.w - sx - 8, hh = c4.h - 34;
+    var bl = r.blocchi, vmax = 160;
+    var X4 = function (t) { return sx + (t - ta) / (tb - ta) * larg; }, Y4 = function (v) { return 8 + hh - v / vmax * hh; };
+    g.strokeStyle = "#ececec"; g.fillStyle = "#777";
+    [0, 40, 80, 120, 160].forEach(function (v) { g.beginPath(); g.moveTo(sx, Y4(v)); g.lineTo(c4.w - 8, Y4(v)); g.stroke(); g.fillText(String(v), 10, Y4(v) + 4); });
+    g.fillStyle = "rgba(31,157,107,0.10)";
+    g.fillRect(sx, Y4(r.configurazione.cadenza_max), larg, Y4(r.configurazione.cadenza_min) - Y4(r.configurazione.cadenza_max));
+    bl.forEach(function (b) {
+      var xa = X4(b.tInizio), xb = X4(b.tFine);
+      if (xb < sx || xa > c4.w - 8) return;
+      xa = Math.max(xa, sx); xb = Math.min(xb, c4.w - 8);
+      var wB = (xb - xa) / 2 - 2;
+      if (b.cadenzaPicchi !== null) { g.fillStyle = colori[0]; g.fillRect(xa + 1, Y4(b.cadenzaPicchi), wB, Y4(0) - Y4(b.cadenzaPicchi)); }
+      if (b.cadenzaZero !== null) { g.fillStyle = colori[2]; g.fillRect(xa + wB + 3, Y4(b.cadenzaZero), wB, Y4(0) - Y4(b.cadenzaZero)); }
+      if (!b.valido) { g.fillStyle = "#999"; g.fillText("n.v.", xa + 4, Y4(0) - 4); }
+    });
+    g.fillStyle = "#666"; g.fillText("passi/min", sx + 4, 18);
+    asseTempo(g, c4.w, c4.h - 14, ta, tb, X4);
+  }
+
+  ["segnale", "gravita", "terna", "gravita3", "inizio", "durata"].forEach(function (id) { $(id).addEventListener("input", disegna); });
+  window.addEventListener("resize", disegna);
+})();
+</script>
+</body>
+</html>

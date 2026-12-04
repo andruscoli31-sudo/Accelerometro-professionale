@@ -14,7 +14,7 @@ import java.util.zip.ZipOutputStream
 object SessionExporter {
     /** Crea lo zip nella cache dell'app. Da chiamare fuori dal thread della UI. */
     fun creaZip(context: Context, cartellaSessione: File): File {
-        val dir = File(context.cacheDir, "export").apply { mkdirs() }
+        val dir = cartellaExport(context)
         dir.listFiles()?.forEach { it.delete() }
         val zip = File(dir, "${cartellaSessione.name}.zip")
         ZipOutputStream(zip.outputStream().buffered()).use { out ->
@@ -27,10 +27,13 @@ object SessionExporter {
         return zip
     }
 
-    fun intentCondivisione(context: Context, zip: File, titolo: String): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+    /** Cartella della cache condivisibile tramite FileProvider (vedi res/xml/file_paths.xml). */
+    fun cartellaExport(context: Context): File = File(context.cacheDir, "export").apply { mkdirs() }
+
+    fun intentCondivisione(context: Context, file: File, titolo: String, mime: String = "application/zip"): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val invio = Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

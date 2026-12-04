@@ -9,7 +9,9 @@ Applicazione Android per acquisire dati da accelerometri (telefono nella fase di
 - `docs/` : specifica di progetto (fase 0) e roadmap delle fasi.
 - `sensing/` : codice Python di sviluppo: modello del campione, sorgenti dati, monitor di salute, scrittura sessioni. È il riferimento per la logica che poi verrà portata in Kotlin.
 - `tests/` : test che verificano i criteri di accettazione della specifica.
-- `android/` : applicazione Kotlin. `sensing-core/` contiene la logica pura (campione, `SensorSource`, scrittura, monitor di salute) con i test; `app/` contiene l'interfaccia e `PhoneSource`.
+- `android/` : applicazione Kotlin. `sensing-core/` contiene la logica pura (campione, `SensorSource`, scrittura, monitor di salute, analisi del cammino in `analysis/`) con i test; `app/` contiene l'interfaccia, `PhoneSource` e la schermata Analisi.
+- `analisi/` : `config.json`, unica configurazione dei parametri dell'analisi (letta da Kotlin e JavaScript), e `parita.sh` per la prova di parità.
+- `docs/web/` : `analisi.html`, versione web dell'analisi per prove rapide (si apre nel browser, nessun dato inviato in rete).
 
 ## Principi
 
@@ -35,3 +37,17 @@ Requisiti: Android Studio (con il JDK 17 incluso), Android SDK Platform 35 e Bui
 ```
 ZIP_CAMMINATA=/percorso/2026-12-04_16-06-59.zip ./gradlew :sensing-core:test
 ```
+
+## Analisi del cammino
+
+Specifica: `docs/analisi-specifica.md`. Lo stesso algoritmo è implementato in Kotlin (`android/sensing-core/.../analysis`) e in JavaScript (`docs/web/analisi-core.js`).
+
+- **App**: schermata *Analisi del cammino* (pulsante nella schermata principale). Sceglie una sessione registrata o apre un file CSV; mostra metriche e grafici; esporta il report in CSV, PDF o testo.
+- **Web**: apri `docs/web/analisi.html` nel browser e carica `samples.csv`, lo zip esportato dall'app o un CSV web (`t_ms, ax, ay, az, [agx, agy, agz]`).
+- **Prova di parità** Kotlin / JavaScript (richiede JDK e Node.js):
+
+```
+ZIP_CAMMINATA=/percorso/2026-12-04_16-06-59.zip analisi/parita.sh
+```
+
+Senza `ZIP_CAMMINATA` la parità viene verificata solo sui segnali sintetici. Con `PT_FILE=/percorso/samples.csv` i test Kotlin analizzano anche quel file e stampano il report. I file reali non vanno mai aggiunti al repository.

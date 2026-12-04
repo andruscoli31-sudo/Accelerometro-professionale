@@ -20,8 +20,9 @@ dependencies {
 }
 
 tasks.test {
-    // Il test sulla registrazione di riferimento legge ZIP_CAMMINATA dall'ambiente.
+    // I test sui file reali leggono ZIP_CAMMINATA e PT_FILE dall'ambiente; senza, vengono saltati.
     environment("ZIP_CAMMINATA", System.getenv("ZIP_CAMMINATA") ?: "")
+    environment("PT_FILE", System.getenv("PT_FILE") ?: "")
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = true
