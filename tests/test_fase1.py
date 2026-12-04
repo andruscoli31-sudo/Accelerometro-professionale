@@ -1,6 +1,11 @@
 """Criteri di verifica della fase 1 sui nostri file reali (zip Sensor Logger).
 
 Esegui dalla radice del progetto:  python3 -m unittest discover -s tests -v
+
+Il percorso dello zip di camminata si imposta con la variabile d'ambiente
+ZIP_CAMMINATA, ad esempio:
+    ZIP_CAMMINATA=/percorso/2026-12-04_15-44-40.zip python3 -m unittest discover -s tests -v
+Se la variabile non è impostata o il file non esiste, i test vengono saltati.
 """
 import csv
 import os
@@ -15,13 +20,13 @@ from sensing.health import StreamHealthMonitor
 from sensing.source import ReplaySource
 from sensing.writer import SessionWriter
 
-ZIP_CAMMINATA = "/mnt/user-data/uploads/8235676e-2026-12-04_15-44-40.zip"
+ZIP_CAMMINATA = os.environ.get("ZIP_CAMMINATA", "")
 
 
 class ReplayTest(unittest.TestCase):
     def test_replay_e_salute(self):
         if not os.path.exists(ZIP_CAMMINATA):
-            self.skipTest("file di test non disponibile")
+            self.skipTest("file di test non disponibile: imposta ZIP_CAMMINATA")
         cartella = tempfile.mkdtemp(prefix="sessione_")
         writer = SessionWriter(cartella, "PT_001", {"sorgente": "replay", "fonte": "8235676e"})
         monitor = StreamHealthMonitor()
@@ -43,7 +48,7 @@ class ReplayTest(unittest.TestCase):
     def test_replay_identico_al_sorgente(self):
         """Il CSV in uscita contiene gli stessi istanti e gli stessi valori del file di partenza."""
         if not os.path.exists(ZIP_CAMMINATA):
-            self.skipTest("file di test non disponibile")
+            self.skipTest("file di test non disponibile: imposta ZIP_CAMMINATA")
         cartella = tempfile.mkdtemp(prefix="sessione_")
         writer = SessionWriter(cartella, "PT_002", {"sorgente": "replay"})
         ReplaySource(ZIP_CAMMINATA).start(writer.scrivi)

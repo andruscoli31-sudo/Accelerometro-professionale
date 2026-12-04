@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+# dati reali: mai nel repository
+data/
+sessioni/
+*.zip
+*.csv
+# Android
+android/.gradle/
+android/build/
+android/local.properties
+android/.idea/
