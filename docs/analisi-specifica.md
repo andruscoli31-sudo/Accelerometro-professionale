@@ -1,6 +1,6 @@
 # Analisi del cammino sui dati registrati - Specifica
 
-Data: 4 dicembre 2026. Stato: **bozza, in attesa di approvazione** (passo 1, nessun codice).
+Data: 4 dicembre 2026. Stato: approvata da Andrea (passo 1); aggiornata durante il passo 2 con le modifiche elencate nella sezione 11.
 
 Questa specifica descrive un unico algoritmo, implementato due volte con gli stessi risultati:
 
@@ -82,6 +82,7 @@ Scopo: portare app (~100 Hz, con jitter) e web (~60 Hz) sulla stessa griglia, co
   `x(t_k) = x_i + (x_{i+1} − x_i) · (t_k − t_i) / (t_{i+1} − t_i)`
 
 - Ogni asse (`ax`, `ay`, `az`, e se presenti quelli con gravità) è ricampionato separatamente; la magnitudine si calcola **dopo** il ricampionamento.
+- I punti della griglia che coincidono esattamente con un campione prendono il suo valore, anche al bordo di un buco.
 - **Buchi**: se `t_{i+1} − t_i > buco_max_ms` (provvisorio: 50 ms, cioè 3 periodi a 60 Hz), i punti della griglia in quell'intervallo vengono marcati **non validi** e non sono interpolati. Le finestre che contengono punti non validi sono escluse (sezione 5.8). Il numero e la durata dei buchi vanno nel risultato.
 
 Il risultato dichiara sempre:
@@ -146,10 +147,11 @@ Il filtro si applica a ciascun **tratto valido** (senza buchi) separatamente, ma
 
 Le metriche 2 e 7 richiedono un asse "verticale", uno AP e uno ML. Il telefono misura nei **suoi** assi, che coincidono con quelli anatomici solo se il telefono è sempre messo nello stesso modo.
 
-- Default provvisorio, come da richiesta: `asse_verticale = az`, `asse_ap = ay`, `asse_ml = ax` (configurabili).
-- Opzione `verticale = "gravita"`: se è disponibile l'accelerometro con gravità, la verticale è la direzione media della gravità nel tratto (media di `ax_g, ay_g, az_g`, normalizzata, versore `u`), e il segnale verticale è `a_v = a · u`. È più robusto rispetto alla posizione del telefono. Non risolve AP e ML.
+- Default: `verticale = "gravita"`: se è disponibile l'accelerometro con gravità, la verticale è la direzione media della gravità nel segmento valido (media di `ax_g, ay_g, az_g`, normalizzata, versore `u`), e il segnale verticale è `a_v = a · u`. È più robusto rispetto alla posizione del telefono. Non risolve AP e ML.
+- Se la gravità non è disponibile (es. file Sensor Logger con il solo `Accelerometer.csv`, o pagina web senza colonne `*_g`) si usa `verticale_ripiego` (default `az`). Il risultato riporta, per ogni segmento, l'asse effettivamente usato e il versore `u`.
+- `asse_ap = ay`, `asse_ml = ax` (configurabili).
 
-> **Decisione aperta (D1)**: in che posizione e orientamento sta il telefono durante le registrazioni? Con il telefono verticale in tasca anteriore dei pantaloni, la verticale è circa `ay`, non `az`. Finché non è deciso, il default resta `az` e il risultato riporta l'asse usato.
+> **Decisione aperta (D1)**: in che posizione e orientamento sta il telefono durante le registrazioni? Con il telefono verticale in tasca anteriore dei pantaloni, la verticale è circa `ay`, non `az`. Finché non è deciso, si usa la proiezione sulla gravità (ripiego `az`) e il risultato riporta l'asse usato.
 
 ### 4.1 Magnitudine
 
@@ -166,7 +168,7 @@ Convenzioni: `N` numero di campioni validi nel cammino, `Δ = 0,01 s`. Deviazion
 **Rilevamento picchi** (regola deterministica, uguale in Kotlin e JS):
 
 1. massimi locali del segnale `|a|` filtrato: `s[n] > s[n−1]` e `s[n] ≥ s[n+1]`;
-2. altezza minima: `s[n] ≥ soglia_picco`, con `soglia_picco = media(|a|) + k_picco · ds(|a|)` sul tratto, `k_picco = 0,5` (provvisorio);
+2. altezza minima: `s[n] ≥ soglia_picco`, con `soglia_picco = max(media(|a|) + k_picco · ds(|a|), altezza_min)` sul segmento valido, `k_picco = 0,5` e `altezza_min = 0,5 m/s²` (provvisori);
 3. distanza minima `d_min = 0,35 s` (35 campioni): si ordinano i candidati per altezza decrescente (a parità, indice minore prima); si tiene un picco se nessun picco già tenuto dista meno di `d_min`.
 
 Ogni picco tenuto è un evento "passo" con tempo `t_p`.
@@ -296,11 +298,12 @@ Tutti i parametri sono in un solo file `analisi/config.json`, letto sia da Kotli
   "ingresso": { "sensor_id_lineare": "linear_acc", "sensor_id_gravita": "acc", "buco_max_ms": 50 },
   "ricampionamento": { "fs_hz": 100, "metodo": "lineare" },
   "filtro": { "tipo": "butterworth", "ordine": 2, "fc_hz": 15, "fase_zero": true, "pad_campioni": 30 },
-  "assi": { "verticale": "az", "ap": "ay", "ml": "ax" },
-  "picchi": { "k_soglia_ds": 0.5, "distanza_min_s": 0.35 },
+  "assi": { "verticale": "gravita", "verticale_ripiego": "az", "ap": "ay", "ml": "ax" },
+  "picchi": { "k_soglia_ds": 0.5, "altezza_min_ms2": 0.5, "distanza_min_s": 0.35 },
   "zero": { "isteresi_ms2": 0.2 },
   "eventi": { "sorgente": "picchi" },
   "finestre": { "durata_s": 2, "cadenza_min": 60, "cadenza_max": 140 },
+  "statistiche": { "cv_min_intervalli": 20 },
   "harmonic_ratio": { "finestra_s": 10, "armoniche": 10 },
   "grafico_cadenza": { "finestra_s": 10 }
 }
@@ -383,8 +386,20 @@ Segnali generati nel test, non dati inventati spacciati per registrazioni.
 
 | # | Domanda | Default provvisorio |
 |---|---|---|
-| D1 | Posizione e orientamento del telefono durante la camminata | verticale = `az`, AP = `ay`, ML = `ax` |
+| D1 | Posizione e orientamento del telefono durante la camminata | verticale = proiezione sulla gravità (ripiego `az`), AP = `ay`, ML = `ax` |
 | D2 | Valori definitivi di `sensor_id` nell'app | `linear_acc`, `acc`, `gyro` |
 | D3 | Sorgente principale degli eventi per tempi di passo e HR | picchi della magnitudine |
 | D4 | Numero di armoniche per l'HR | 10 |
 | D5 | Numero di fase nella roadmap (3 o 4) | lasciata invariata |
+
+---
+
+## 11. Modifiche durante il passo 2
+
+| Modifica | Motivo |
+|---|---|
+| Nuovo parametro `picchi.altezza_min_ms2 = 0,5` | Senza una soglia assoluta il criterio S6 (solo rumore, nessuna finestra accettata) non può essere soddisfatto: la soglia relativa da sola trova picchi anche nel rumore |
+| Asse verticale predefinito: proiezione sulla gravità, ripiego `az` | Decisione D1 ancora aperta: la gravità è indipendente dall'orientamento del telefono; il ripiego mantiene la richiesta originale (`az`) quando la gravità manca |
+| Nuovo parametro `statistiche.cv_min_intervalli = 20` | Rischio 7: il CV con pochi intervalli viene riportato con un avviso |
+| Campioni esattamente sulla griglia validi anche al bordo di un buco | Prima un buco invalidava anche il suo estremo, che è un campione reale |
+| Nuova metrica `hr_armoniche_usate` | Dichiara quante armoniche sono state effettivamente usate (sezione 5.7, punto 5) |

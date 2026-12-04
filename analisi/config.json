@@ -1,0 +1,51 @@
+{
+  "versione": "0.1-provvisoria",
+  "ingresso": {
+    "sensor_id_lineare": "linear_acc",
+    "sensor_id_gravita": "acc",
+    "buco_max_ms": 50
+  },
+  "ricampionamento": {
+    "fs_hz": 100,
+    "metodo": "lineare"
+  },
+  "filtro": {
+    "tipo": "butterworth",
+    "ordine": 2,
+    "fc_hz": 15,
+    "fase_zero": true,
+    "pad_campioni": 30
+  },
+  "assi": {
+    "verticale": "gravita",
+    "verticale_ripiego": "az",
+    "ap": "ay",
+    "ml": "ax"
+  },
+  "picchi": {
+    "k_soglia_ds": 0.5,
+    "altezza_min_ms2": 0.5,
+    "distanza_min_s": 0.35
+  },
+  "zero": {
+    "isteresi_ms2": 0.2
+  },
+  "eventi": {
+    "sorgente": "picchi"
+  },
+  "finestre": {
+    "durata_s": 2,
+    "cadenza_min": 60,
+    "cadenza_max": 140
+  },
+  "statistiche": {
+    "cv_min_intervalli": 20
+  },
+  "harmonic_ratio": {
+    "finestra_s": 10,
+    "armoniche": 10
+  },
+  "grafico_cadenza": {
+    "finestra_s": 10
+  }
+}
