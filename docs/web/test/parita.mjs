@@ -14,7 +14,7 @@ const core = require(join(qui, "..", "analisi-core.js"));
 
 const TOLL_REL = 1e-9;
 const TOLL_ABS = 1e-12;
-const CHIAVI_ESATTE = /^(indici_picchi|indici_zero|finestre_accettate|passi_picchi|passi_zero|n|campioni.*|buchi|punti_in_buco|finestre_totali|finestre_accettate|blocchi|armoniche_usate)$/;
+const CHIAVI_ESATTE = /^(indici_picchi|indici_zero|finestre_accettate|passi_picchi|passi_zero|n|campioni.*|buchi|punti_in_buco|finestre_totali|finestre_accettate|blocchi|armoniche_usate|n_intervalli|n_differenze|finestra_intervalli)$/;
 
 let errori = 0;
 function errore(msg) { errori++; console.log("ERRORE  " + msg); }
@@ -96,6 +96,26 @@ for (const f of casi) {
     stat.maxRel.toExponential(1).padStart(13) + "   " + (errori === prima ? "OK" : "DIVERSO")
   );
 }
+// 4. Regolarità passo-passo: configurazione e risultati.
+const regFile = JSON.parse(readFileSync(join(radice, "analisi", "regolarita.json"), "utf8"));
+for (const k of new Set([...Object.keys(regFile), ...Object.keys(core.CONFIG_REGOLARITA)])) {
+  if (regFile[k] !== core.CONFIG_REGOLARITA[k]) errore(`regolarita.${k}: file ${regFile[k]} js ${core.CONFIG_REGOLARITA[k]}`);
+}
+const dirReg = join(cartella, "regolarita");
+let casiReg = 0;
+if (existsSync(dirReg)) {
+  for (const f of readdirSync(dirReg).filter((x) => x.endsWith(".json")).sort()) {
+    const c = JSON.parse(readFileSync(join(dirReg, f), "utf8"));
+    const js = JSON.parse(JSON.stringify(core.regolarita(c.tempi)));
+    const stat = { maxRel: 0, dove: "" };
+    const prima = errori;
+    confronta("regolarita." + f.replace(/\.json$/, ""), c.risultato, js, stat);
+    casiReg++;
+    console.log("regolarità " + f.replace(/\.json$/, "").padEnd(36) + " indice " + String(js.indice).slice(0, 8).padEnd(9) + (errori === prima ? "OK" : "DIVERSO"));
+  }
+} else errore("manca la cartella regolarita: esegui i test Kotlin");
+console.log("Regolarità: configurazione JS = analisi/regolarita.json e " + casiReg + " casi confrontati.");
+
 console.log(`\nTolleranza: conteggi e indici identici; decimali entro ${TOLL_REL} relativo o ${TOLL_ABS} assoluto.`);
 console.log(errori === 0 ? `PARITÀ OK su ${casi.length} casi.` : `PARITÀ NON RAGGIUNTA: ${errori} differenze.`);
 process.exit(errori === 0 ? 0 : 1);

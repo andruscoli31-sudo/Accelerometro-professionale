@@ -31,6 +31,27 @@ class ParitaETestRealiTest {
             val r = AnalisiCammino().analizza(Registrazione.leggiCsv(testo))
             File(kotlin, "$nome.json").writeText(r.toJson())
         }
+        scriviCasiRegolarita(casi.keys)
+    }
+
+    /**
+     * Regolarità passo-passo: per ogni caso sintetico i tempi dei picchi del metodo A, più
+     * sequenze di tempi costruite a mano per i casi limite (intervalli fuori intervallo, troppo pochi).
+     */
+    private fun scriviCasiRegolarita(casiAnalisi: Set<String>) {
+        val out = File(dir, "regolarita").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val tempi = LinkedHashMap<String, DoubleArray>()
+        for (nome in casiAnalisi) {
+            val testo = File(dir, "input/$nome.csv").readText()
+            tempi["picchi_$nome"] = AnalisiCammino().analizza(Registrazione.leggiCsv(testo)).picchi.tempi
+        }
+        tempi["limite_vuoto"] = DoubleArray(0)
+        tempi["limite_un_intervallo"] = doubleArrayOf(1.0, 2.1)
+        tempi["limite_con_pause"] = doubleArrayOf(0.5, 1.6, 2.7, 6.0, 7.1, 8.25, 8.4, 9.5, 10.62)
+        for ((nome, t) in tempi) {
+            val r = Regolarita.calcola(t)
+            File(out, "$nome.json").writeText(it.accelerometro.sensing.Json.scrivi(linkedMapOf("tempi" to t.toList(), "risultato" to r.toMap())))
+        }
     }
 
     /** Converte lo zip Sensor Logger di riferimento (solo test) nel formato dell'app. */

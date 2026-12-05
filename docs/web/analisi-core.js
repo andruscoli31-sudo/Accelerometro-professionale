@@ -843,6 +843,76 @@
     return s;
   }
 
+  // ---- Regolarità passo-passo (Regolarita.kt) ---------------------------------------------
+  // Non fa parte della specifica di analisi: usa i tempi dei picchi del metodo A già calcolati.
+  // Parametri uguali ad analisi/regolarita.json (verificato dal test di parità).
+  var CONFIG_REGOLARITA = {
+    versione: "1.0.0",
+    intervallo_min_s: 0.3,
+    intervallo_max_s: 2.5,
+    finestra_intervalli: 8,
+    soglia_consonanza_pct: 2.0,
+    soglia_dissonanza_pct: 10.0
+  };
+
+  /** Indice 0..1 da una differenza relativa in % (Regolarita.indice). */
+  function indiceRegolarita(diffRelPct, cfg) {
+    var x = (diffRelPct - cfg.soglia_consonanza_pct) / (cfg.soglia_dissonanza_pct - cfg.soglia_consonanza_pct);
+    return 1.0 - Math.min(Math.max(x, 0.0), 1.0);
+  }
+
+  /** (Regolarita.calcola) */
+  function regolarita(tempi, cfg) {
+    cfg = cfg || CONFIG_REGOLARITA;
+    var nT = Math.max(tempi.length - 1, 0);
+    var t = [], valido = [], i;
+    for (i = 0; i < nT; i++) { t.push(tempi[i + 1] - tempi[i]); valido.push(t[i] >= cfg.intervallo_min_s && t[i] <= cfg.intervallo_max_s); }
+    var somma = 0.0, nv = 0;
+    for (i = 0; i < nT; i++) if (valido[i]) { somma += t[i]; nv++; }
+    var media = nv > 0 ? somma / nv : null;
+    var cv = null;
+    if (nv >= 2 && media !== null) {
+      var q = 0.0;
+      for (i = 0; i < nT; i++) if (valido[i]) q += (t[i] - media) * (t[i] - media);
+      cv = Math.sqrt(q / (nv - 1)) / media * 100.0;
+    }
+    var d = [], coppia = [], istante = [];
+    for (i = 0; i < nT - 1; i++) {
+      if (valido[i] && valido[i + 1]) {
+        d.push(Math.abs(t[i + 1] - t[i]));
+        coppia.push((t[i] + t[i + 1]) / 2.0);
+        istante.push(tempi[i + 2]);
+      }
+    }
+    var diffMedia = null, diffRel = null, ind = null;
+    if (d.length > 0 && media !== null) {
+      var s = 0.0;
+      for (i = 0; i < d.length; i++) s += d[i];
+      diffMedia = s / d.length;
+      diffRel = diffMedia / media * 100.0;
+      ind = indiceRegolarita(diffRel, cfg);
+    }
+    var w = cfg.finestra_intervalli, st = [], si = [];
+    for (var k = 0; k < d.length; k++) {
+      var da = Math.max(0, k - w + 1), sd = 0.0, sc = 0.0;
+      for (var j = da; j <= k; j++) { sd += d[j]; sc += coppia[j]; }
+      st.push(istante[k]);
+      si.push(indiceRegolarita(sd / sc * 100.0, cfg));
+    }
+    return {
+      configurazione: cfg,
+      n_intervalli: nv,
+      n_differenze: d.length,
+      media_s: media,
+      cv_pct: cv,
+      diff_media_s: diffMedia,
+      diff_rel_pct: diffRel,
+      indice: ind,
+      serie_tempi_s: st,
+      serie_indice: si
+    };
+  }
+
   var api = {
     CONFIG_PREDEFINITA: CONFIG_PREDEFINITA,
     configura: configura,
@@ -860,7 +930,9 @@
     reportCsv: reportCsv,
     reportTesto: reportTesto,
     principali: principali,
-    formatta: formatta
+    formatta: formatta,
+    CONFIG_REGOLARITA: CONFIG_REGOLARITA,
+    regolarita: regolarita
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
