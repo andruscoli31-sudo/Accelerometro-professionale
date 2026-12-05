@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- No network: the prototype only talks to the device sensors and the speaker. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Sonificazione del cammino — prototipo</title>
+<style>
+/*
+ * Prototype of the Android app (screens A–G of docs/layout.html), runnable in a phone browser.
+ * Modules mirror the planned architecture: storage, sensing, acquisition, signal, movement, audio, ui.
+ * Analysis reuses docs/web/analisi-core.js (already in main): no new analysis logic here.
+ */
+:root{--bg:#f3f5f8;--card:#fff;--ink:#14202b;--mute:#5b6875;--line:#dde3ea;--pri:#1849a9;--on-pri:#fff;
+  --snd:#0b7a75;--dec:#c2410c;--bad:#b42318;--warn:#fff3e0;--warn-ink:#7a3d00;--ok:#e7f5ee;--ok-ink:#0f5132;
+  --x:#1849a9;--y:#c2410c;--z:#0b7a75;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--mute:#9aa7b4;--line:#2a323c;
+  --pri:#6ea0ff;--on-pri:#0d1117;--snd:#3fc1b8;--dec:#ff8a4c;--bad:#ff6b5e;--warn:#3a2a12;--warn-ink:#ffd49a;
+  --ok:#11291d;--ok-ink:#8fe0b5;--x:#6ea0ff;--y:#ff8a4c;--z:#3fc1b8}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.app{max-width:560px;margin:0 auto;min-height:100vh;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;
+  background:var(--bg);border-bottom:1px solid var(--line)}
+.bar h1{flex:1;font-size:18px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.ib svg{width:22px;height:22px}
+.ib[aria-pressed=true]{background:var(--snd);border-color:var(--snd);color:#fff}
+.chip-pt{font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--mute);white-space:nowrap}
+main{padding:12px}
+.scr[hidden]{display:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 8px}
+.mute{color:var(--mute);font-size:14px}
+.small{font-size:13px}
+button,select,input{font:inherit;color:inherit}
+.btn{min-height:48px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;width:100%}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:var(--on-pri)}
+.btn.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>.btn{flex:1 1 140px;width:auto}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+/* choice chips and cards (radio inputs) */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{position:relative}
+.chips input,.opts input{position:absolute;opacity:0;pointer-events:none}
+.chips span{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.chips input:checked+span{background:var(--pri);border-color:var(--pri);color:var(--on-pri)}
+.chips input:focus-visible+span,.opts input:focus-visible+div{outline:3px solid var(--pri);outline-offset:2px}
+.opts{display:grid;gap:8px}
+.opts label{position:relative;display:block}
+.opts div{border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;background:var(--card)}
+.opts b{display:block}
+.opts input:checked+div{border-color:var(--pri);box-shadow:inset 0 0 0 2px var(--pri)}
+.opts input:disabled+div{opacity:.5;cursor:not-allowed}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--line);color:var(--mute);margin-left:6px;font-weight:500}
+.field{margin:12px 0 4px;font-weight:600;font-size:14px}
+.note{padding:10px 12px;border-radius:10px;font-size:14px;margin:8px 0}
+.note.warn{background:var(--warn);color:var(--warn-ink)}
+.note.ok{background:var(--ok);color:var(--ok-ink)}
+.note.err{background:var(--warn);color:var(--bad);font-weight:600}
+.stat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat div{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat small{display:block;color:var(--mute);font-size:12px}
+.stat b{font-variant-numeric:tabular-nums}
+.bigs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+.bigs div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.bigs small{color:var(--mute);font-size:13px;display:block}
+.bigs b{font-size:clamp(30px,10vw,44px);line-height:1.1;font-variant-numeric:tabular-nums}
+.bigs i{font-style:normal;font-size:14px;color:var(--mute);margin-left:4px}
+.fig{position:relative;height:200px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:6px 2px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.prog{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:8px 0}
+.prog i{display:block;height:100%;width:0;background:var(--snd);transition:width .1s linear}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sel td{background:color-mix(in srgb,var(--pri) 14%,transparent)}
+.play{min-width:44px;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.scroll{overflow-x:auto}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.list li:last-child{border-bottom:0}
+.list li>span{flex:1}
+input[type=range]{width:100%;height:36px;accent-color:var(--pri)}
+input[type=text],select{width:100%;min-height:48px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:16px}
+.rng{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin-top:8px}
+.rng label{font-size:14px}
+.rng output{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap;text-align:right}
+.rng input{grid-column:1/-1}
+.sw{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.sw input{width:22px;height:22px;accent-color:var(--pri)}
+details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;color:var(--mute)}
+/* sheet, dialog, solo-audio overlay, toast */
+.veil{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.veil[hidden]{display:none}
+.sheet{width:100%;max-width:560px;background:var(--card);border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h2{margin:0 0 10px;font-size:18px}
+.dlg{align-items:center;padding:16px}
+.dlg .sheet{border-radius:16px}
+.big-sw{width:100%;min-height:64px;border-radius:14px;border:2px solid var(--snd);background:var(--card);font-size:18px;font-weight:700;cursor:pointer;color:var(--snd)}
+.big-sw[aria-pressed=true]{background:var(--snd);color:#fff}
+#solo{position:fixed;inset:0;z-index:15;background:#000;color:#e6edf3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+#solo[hidden]{display:none}
+#solo b{font-size:clamp(54px,18vw,96px);font-variant-numeric:tabular-nums;line-height:1}
+#solo .btn{max-width:320px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;max-width:90vw}
+#toast[hidden]{display:none}
+.rec-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--bad);margin-right:6px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.rec-dot{animation:none}.prog i{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <button class="ib" id="back" aria-label="Indietro" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="title">Home</h1>
+    <span class="chip-pt" id="pt-chip">Nessun paziente</span>
+    <button class="ib" id="audio-btn" aria-label="Audio" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="audio-wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+  </header>
+  <main>
+    <!-- A: Home -->
+    <section class="scr" id="scr-A" data-title="Home">
+      <div class="card">
+        <h2>Paziente</h2>
+        <p class="mute" id="a-patient">Nessun paziente attivo. Puoi registrare lo stesso: la sessione resterà senza codice.</p>
+        <button class="btn" data-go="G">Profili e pazienti</button>
+      </div>
+      <div class="row" style="margin-bottom:12px"><button class="btn pri" id="a-quick" style="min-height:60px;font-size:18px">Registra subito</button><button class="btn" id="a-new" style="min-height:60px;font-size:18px">Nuova sessione</button></div>
+      <div class="card">
+        <h2>Sessioni di questa apertura</h2>
+        <p class="mute" id="a-empty">Nessuna sessione. Le registrazioni restano solo in questa pagina finché non la chiudi: esportale in CSV dalla schermata Analisi.</p>
+        <ul class="list" id="a-sessions"></ul>
+        <label class="btn" style="display:flex;align-items:center;justify-content:center;margin-top:8px">Apri un file registrato (CSV)<input type="file" id="a-open" accept=".csv,text/csv" hidden></label>
+      </div>
+      <div class="row"><button class="btn" data-go="F">Editor suoni</button><button class="btn" data-go="G">Profili</button></div>
+      <p class="mute small" id="a-sensor-note" style="margin-top:14px"></p>
+    </section>
+
+    <!-- B: Movement and body part -->
+    <section class="scr" id="scr-B" data-title="Movimento" hidden>
+      <div class="card">
+        <h2>Che cosa registri?</h2>
+        <div class="opts" id="b-moves"></div>
+      </div>
+      <div class="card">
+        <h2>Parte del corpo <span class="tag">facoltativa</span></h2>
+        <div class="chips" id="b-parts"></div>
+      </div>
+      <div class="card"><h2>Il profilo carica</h2><div id="b-summary" class="mute"></div></div>
+      <button class="btn pri" id="b-next">Avanti: sensori</button>
+    </section>
+
+    <!-- C: Sensors -->
+    <section class="scr" id="scr-C" data-title="Sensori" hidden>
+      <div class="card">
+        <h2>Quanti sensori?</h2>
+        <div class="chips"><label><input type="radio" name="count" value="1" checked><span>1 sensore</span></label><label><input type="radio" name="count" value="2"><span>2 sensori (sinistra e destra)</span></label></div>
+        <h2 style="margin-top:14px">Sorgente dei dati</h2>
+        <div class="chips"><label><input type="radio" name="src" value="phone" checked><span>Telefono, dal vivo</span></label><label><input type="radio" name="src" value="file"><span>File registrato (riproduzione)</span></label></div>
+        <div id="c-file-box" hidden>
+          <label class="btn" style="display:flex;align-items:center;justify-content:center;margin-top:10px">Scegli il file CSV<input type="file" id="c-file" accept=".csv,text/csv" hidden></label>
+          <p class="mute small" id="c-file-info">Formati: file dell'app (colonna t_ns) o della pagina web (colonna t_ms). Viene riprodotto a velocità reale, con l'audio.</p>
+        </div>
+      </div>
+      <div class="card" id="c-s1">
+        <h2>Sensore 1 · telefono</h2>
+        <div class="field">Lato</div>
+        <div class="chips" data-name="side1"></div>
+        <div class="field">Posizione del telefono <span class="tag">nessuna predefinita</span></div>
+        <div class="chips" data-name="pos1"></div>
+      </div>
+      <div class="card" id="c-s2" hidden>
+        <h2>Sensore 2 · esterno</h2>
+        <p class="note warn">Nel prototipo HTML il secondo sensore non è disponibile: la sessione registra solo il sensore 1. La vista sinistra/destra in Analisi resta vuota.</p>
+        <div class="field">Lato</div>
+        <div class="chips" data-name="side2"></div>
+      </div>
+      <div class="card">
+        <h2>Piano del movimento <span class="tag">facoltativo</span></h2>
+        <div class="chips" data-name="plane"></div>
+      </div>
+      <div class="card">
+        <h2>Stato del sensore</h2>
+        <div class="stat">
+          <div><small>Frequenza</small><b id="c-rate">—</b></div>
+          <div><small>Buchi &gt; 20 ms</small><b id="c-gaps">—</b></div>
+          <div><small>Gravità</small><b id="c-grav">—</b></div>
+          <div><small>Giroscopio</small><b id="c-gyro">—</b></div>
+        </div>
+        <div id="c-state" class="note warn">Sensore non attivo.</div>
+        <button class="btn" id="c-activate">Attiva il sensore</button>
+        <div class="field">Calibrazione (3 s, telefono fermo)</div>
+        <div class="prog"><i id="c-cal-bar"></i></div>
+        <p class="mute small" id="c-cal-res">Facoltativa. Misura il rumore a riposo e la direzione della gravità.</p>
+        <button class="btn" id="c-cal" disabled>Calibra</button>
+      </div>
+      <button class="btn pri" id="c-start" disabled style="min-height:60px;font-size:18px">Avvia</button>
+    </section>
+
+    <!-- D: Live -->
+    <section class="scr" id="scr-D" data-title="Registrazione" hidden>
+      <div id="d-health" class="note ok"><span class="rec-dot"></span>In registrazione</div>
+      <div class="row" style="justify-content:space-between">
+        <span class="mute small" id="d-signal"></span>
+        <div class="chips"><label><input type="radio" name="axes" value="1" checked><span>1 asse</span></label><label><input type="radio" name="axes" value="3"><span>3 assi</span></label></div>
+      </div>
+      <div class="fig" style="margin-top:8px"><canvas id="d-chart"></canvas></div>
+      <div class="legend" id="d-legend"></div>
+      <div class="bigs">
+        <div><small>Tempo</small><b id="d-time">0:00</b></div>
+        <div><small>Passi (stima ogni 5 s)</small><b id="d-steps">—</b></div>
+        <div><small>Cadenza</small><b id="d-cad">—</b><i>passi/min</i></div>
+        <div><small>Frequenza · <span id="d-n">0</span> campioni</small><b id="d-rate">—</b><i>Hz</i></div>
+      </div>
+      <div class="row"><button class="btn" id="d-solo">Solo audio</button><button class="btn bad" id="d-stop">Stop</button></div>
+    </section>
+
+    <!-- E: Analysis -->
+    <section class="scr" id="scr-E" data-title="Analisi" hidden>
+      <div class="card"><h2 id="e-head">Sessione</h2><p class="mute small" id="e-src"></p><div id="e-error"></div></div>
+      <div id="e-body">
+        <div class="chips" style="margin-bottom:8px"><label><input type="radio" name="view" value="chart" checked><span>Grafico</span></label><label><input type="radio" name="view" value="table"><span>Tabella intervalli</span></label></div>
+        <div id="e-chart-box">
+          <div class="fig"><canvas id="e-chart"></canvas></div>
+          <div class="legend"><span><i style="background:var(--x)"></i>segnale audio</span><span><i style="background:var(--dec)"></i>passi (picchi)</span><span><i style="background:var(--line);height:10px"></i>finestra esclusa</span></div>
+          <div class="rng"><label for="e-pan">Inizio della finestra (10 s)</label><output id="e-pan-v">0 s</output><input type="range" id="e-pan" min="0" max="0" step="0.5" value="0"></div>
+          <button class="btn" id="e-listen">▶ Ascolta la finestra</button>
+        </div>
+        <div id="e-table-box" class="card scroll" hidden>
+          <p class="mute small">Ogni intervallo va da un passo al successivo (metodo dei picchi). ▶ riproduce il suono di quell'intervallo.</p>
+          <table><thead><tr><th>#</th><th class="n">Inizio (s)</th><th class="n">Durata (s)</th><th class="n">Passi/min</th><th></th></tr></thead><tbody id="e-int"></tbody></table>
+        </div>
+        <div class="card"><h2>Metriche</h2><div class="scroll"><table><tbody id="e-metrics"></tbody></table></div>
+          <details><summary>Configurazione e qualità usate per il calcolo</summary><div class="scroll"><table><tbody id="e-config"></tbody></table></div></details>
+        </div>
+        <div class="card"><h2>Sinistra / destra</h2><p class="mute" id="e-lr"></p></div>
+      </div>
+      <div class="card"><h2>Esporta</h2>
+        <div class="row"><button class="btn" id="e-exp-data">Dati CSV</button><button class="btn" id="e-exp-rep">Report CSV</button></div>
+        <p class="mute small">Il file dati usa il formato della pagina web (t_ms, ax…): si riapre qui o in docs/web/analisi.html.</p>
+      </div>
+    </section>
+
+    <!-- F: Sound editor -->
+    <section class="scr" id="scr-F" data-title="Editor suoni" hidden>
+      <div class="card"><h2>Preimpostazioni</h2><div class="chips" id="f-presets"></div></div>
+      <div class="card">
+        <h2>Segnale che guida il suono</h2>
+        <select id="f-signal"></select>
+        <p class="mute small" id="f-map"></p>
+        <div class="rng"><label for="f-fmin">Tono ad accelerazione zero</label><output id="f-fmin-v"></output><input type="range" id="f-fmin" min="100" max="800" step="10"></div>
+        <div class="rng"><label for="f-fmax">Tono all'accelerazione massima</label><output id="f-fmax-v"></output><input type="range" id="f-fmax" min="400" max="3000" step="20"></div>
+        <div class="rng"><label for="f-amax">Accelerazione massima</label><output id="f-amax-v"></output><input type="range" id="f-amax" min="1" max="20" step="0.5"></div>
+        <div class="rng"><label for="f-smooth">Smorzamento</label><output id="f-smooth-v"></output><input type="range" id="f-smooth" min="0" max="300" step="10"></div>
+        <div class="rng"><label for="f-silence">Silenzio sotto</label><output id="f-silence-v"></output><input type="range" id="f-silence" min="0" max="3" step="0.1"></div>
+        <div class="field">Timbro</div>
+        <div class="chips" data-name="wave"></div>
+      </div>
+      <div class="card">
+        <h2>Decelerazione</h2>
+        <label class="sw"><input type="checkbox" id="f-dec-on">Suono distinto per la decelerazione</label>
+        <p class="mute small" id="f-dec-note">Sotto la soglia negativa suona un timbro diverso (onda quadra, registro grave), più acuto quanto più forte è la decelerazione.</p>
+        <div class="rng"><label for="f-dec-thr">Soglia di decelerazione</label><output id="f-dec-thr-v"></output><input type="range" id="f-dec-thr" min="0.2" max="5" step="0.1"></div>
+      </div>
+      <div class="card">
+        <h2>Volume e sicurezza</h2>
+        <div class="rng"><label for="f-vol">Volume</label><output id="f-vol-v"></output><input type="range" id="f-vol" min="0" max="100" step="1"></div>
+        <div class="rng"><label for="f-limit">Limite massimo di uscita</label><output id="f-limit-v"></output><input type="range" id="f-limit" min="10" max="100" step="5"></div>
+        <p class="mute small">Il limite vale sopra ogni volume. Toni sempre tra 80 e 3000 Hz, variazioni addolcite, limitatore in uscita, silenzio automatico se il sensore smette di inviare dati per 0,5 s.</p>
+      </div>
+      <div class="card">
+        <h2>Prova senza sensore</h2>
+        <div class="rng"><label for="f-test">Valore simulato</label><output id="f-test-v"></output><input type="range" id="f-test" min="-10" max="20" step="0.1" value="0"></div>
+        <button class="btn" id="f-test-btn" aria-pressed="false">▶ Prova il suono</button>
+      </div>
+      <button class="btn" id="f-reset">Ripristina i valori predefiniti</button>
+    </section>
+
+    <!-- G: Profiles and patients -->
+    <section class="scr" id="scr-G" data-title="Profili e pazienti" hidden>
+      <div class="card">
+        <h2>Pazienti</h2>
+        <p class="mute small">Solo codici anonimi nel formato PT_ seguito da tre cifre. Nessun nome, data di nascita o altro dato anagrafico. I codici restano in questo browser.</p>
+        <div class="row"><input type="text" id="g-code" placeholder="PT_001" autocomplete="off" autocapitalize="characters" spellcheck="false" style="flex:1 1 140px;width:auto"><button class="btn pri" id="g-add" style="flex:0 0 auto;width:auto">Aggiungi</button></div>
+        <p id="g-err" class="note err" hidden></p>
+        <ul class="list" id="g-list"></ul>
+      </div>
+      <div class="card"><h2>Profili di movimento</h2><ul class="list" id="g-profiles"></ul></div>
+      <button class="btn" data-go="F">Suoni (valgono per tutti i profili)</button>
+    </section>
+  </main>
+</div>
+
+<!-- Quick audio panel: reachable from every screen, 2 taps to switch audio on or off. -->
+<div class="veil" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">
+    <h2 id="sheet-t">Audio</h2>
+    <button class="big-sw" id="s-on" aria-pressed="false">Audio spento</button>
+    <div class="rng"><label for="s-vol">Volume</label><output id="s-vol-v"></output><input type="range" id="s-vol" min="0" max="100" step="1"></div>
+    <div class="field">Preimpostazione</div>
+    <div class="chips" id="s-presets"></div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="s-more">Tutte le impostazioni</button><button class="btn" id="s-close">Chiudi</button></div>
+  </div>
+</div>
+<div class="veil dlg" id="dlg" hidden>
+  <div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t">
+    <h2 id="dlg-t"></h2><p id="dlg-x" class="mute"></p>
+    <div class="row"><button class="btn" id="dlg-no"></button><button class="btn pri" id="dlg-ok"></button></div>
+  </div>
+</div>
+<div id="solo" hidden>
+  <span class="mute" style="color:#9aa7b4">Solo audio · lo schermo resta scuro</span>
+  <b id="solo-time">0:00</b>
+  <span id="solo-steps" style="font-size:22px">Passi: —</span>
+  <button class="btn" id="solo-exit" style="background:#161b22;color:#e6edf3;border-color:#2a323c">Mostra il grafico</button>
+  <button class="btn bad" id="solo-stop">Stop</button>
+</div>
+<div id="toast" role="status" hidden></div>
+
+<script src="analisi-core.js"></script>
+<script>
+{
+"use strict";
+// ============================================================ ui strings (Italian, one place)
+const T = {
+  noPatient: "Nessun paziente",
+  patientActive: c => "Paziente attivo: " + c + ".",
+  patientNone: "Nessun paziente attivo. Puoi registrare lo stesso: la sessione resterà senza codice.",
+  codeBad: "Codice non valido: usa PT_ seguito da tre cifre, per esempio PT_007.",
+  codeDup: "Codice già presente.",
+  delPatient: c => "Eliminare il codice " + c + "?",
+  delPatientX: "Le sessioni già esportate non cambiano.",
+  sensorOff: "Sensore non attivo.",
+  sensorWait: "In attesa dei dati del sensore…",
+  sensorOk: "Il sensore invia dati.",
+  noData: errs => "Nessun campione dal sensore: il tempo scorre ma non si registra niente. Chrome non sta dando i sensori a questa pagina" + (errs.length ? " (" + errs.join("; ") + ")" : "") + ".",
+  noEvents: "Nessun dato dal sensore dopo 3 s. Apri il file direttamente in Chrome o Safari sul telefono (non in un'anteprima dentro un'altra app). Se non basta, usa «File registrato».",
+  noApi: "Questo browser non espone il sensore di movimento. Puoi usare «File registrato».",
+  lowRate: hz => "Frequenza " + hz + " Hz: sotto la soglia di 95 Hz. Nel browser è normale (spesso 60 Hz); l'app Android userà 100 Hz.",
+  gapsWarn: n => n + " buchi oltre 20 ms nell'ultimo secondo.",
+  healthOk: "Frequenza e continuità nella norma.",
+  needFile: "Scegli prima un file CSV.",
+  fileOk: (n, s, src) => n + " campioni, " + s.toFixed(1) + " s, formato " + (src === "app" ? "app" : "web") + ".",
+  calRun: "Calibrazione: tieni il telefono fermo…",
+  calRes: (noise, g, hz) => "Rumore a riposo " + noise.toFixed(3).replace(".", ",") + " m/s² (dev. std del modulo), gravità " + g.toFixed(2).replace(".", ",") + " m/s², " + hz.toFixed(0) + " Hz.",
+  calMoved: "Il telefono si è mosso: rumore oltre 0,3 m/s². Ripeti tenendolo fermo.",
+  stopQ: "Fermare la registrazione?", stopX: "Dopo lo stop si apre l'analisi.", stopOk: "Ferma e analizza", stopNo: "Continua",
+  replayEnd: "Fine del file: registrazione fermata.",
+  tooShort: "Analisi non disponibile: servono almeno 10 s di dati validi.",
+  analysisOnlyWalk: "Il profilo Personalizzato non ha ancora metriche: grafico e qualità soltanto.",
+  lrNone: side => "Serve un secondo sensore. Questa sessione ha un solo sensore" + (side ? " (" + side + ")" : "") + ": l'indice di simmetria non è calcolabile.",
+  signals: { mag: "Modulo dell'accelerazione |a|", vert: "Verticale (stimato dalla gravità)", x: "Asse X del telefono", y: "Asse Y del telefono", z: "Asse Z del telefono" },
+  signedNeeded: "Con il modulo |a| non esiste una decelerazione: scegli Verticale o un asse per attivarla.",
+  map: (s) => "0 m/s² → " + s.fMin + " Hz · " + s.aMax + " m/s² → " + s.fMax + " Hz (scala logaritmica, come l'orecchio).",
+  audioOn: "Audio acceso", audioOff: "Audio spento",
+  presets: { continuo: "Tono continuo", soglia: "Con soglia di silenzio", decel: "Decelerazione evidenziata" },
+  waves: { sine: "Morbido (seno)", triangle: "Brillante (triangolo)" },
+  moves: {
+    walk: ["Cammino", "Passi, cadenza, tempi di passo e di ciclo."],
+    arm: ["Braccio", "In arrivo."],
+    exercise: ["Esercizi", "In arrivo."],
+    custom: ["Personalizzato", "Qualsiasi movimento: solo audio, grafico e qualità."]
+  },
+  parts: { tallone: "Talloni", caviglia: "Caviglie", coscia: "Cosce", polso: "Polsi", tronco: "Tronco" },
+  sides: { sx: "Sinistra", dx: "Destra", centro: "Centro" },
+  positions: { tasca_ant: "Tasca anteriore", tasca_post: "Tasca posteriore", cintura: "Cintura / tronco", coscia: "Coscia (fascia)", caviglia: "Caviglia", calzino: "Calzino / tallone", polso: "Polso", mano: "In mano" },
+  planes: { sagittale: "Sagittale", frontale: "Frontale", trasversale: "Trasversale" },
+  summaryWalk: "Contatori dal vivo: tempo, passi e cadenza (stima ogni 5 s). Analisi: metriche del cammino con il codice già in main (analisi-core.js, versione 1.0.0).",
+  summaryCustom: "Contatori dal vivo: tempo e frequenza. Analisi: grafico e qualità del segnale.",
+  sessionsItem: (s) => s.when + " · " + (s.code || "senza codice") + " · " + s.moveLabel + " · " + fmtTime(s.durS),
+  sensorNoteOk: "Sensore di movimento disponibile in questo browser (da verificare all'avvio).",
+  inactive: "In arrivo",
+  copyDone: "File salvato.",
+  sensorStopped: "Il sensore ha smesso di inviare dati: audio in silenzio."
+};
+
+// ============================================================ storage (codes and settings only)
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("gait." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("gait." + k, JSON.stringify(v)); } catch (e) { /* storage unavailable: keep in memory */ } }
+};
+
+// ============================================================ movement profiles
+const PROFILES = {
+  walk: { enabled: true, analysis: true, liveSteps: true },
+  arm: { enabled: false },
+  exercise: { enabled: false },
+  custom: { enabled: true, analysis: false, liveSteps: false }
+};
+
+// ============================================================ acquisition: fixed-size buffers
+const MIN_RATE_HZ = 95, MAX_GAP_MS = 20;              // health monitor thresholds (CLAUDE.md rule 6)
+const CAP0 = 200 * 600;                              // initial size: 200 Hz × 600 s; grows, never stops a recording
+const LIVE_CAP = 1024;                               // ring for the live chart (≥ 5 s at 200 Hz)
+
+/** Session store: parallel Float64Arrays, allocated once. Units: t in ms, acc in m/s², gyro in deg/s. */
+const REC_KEYS = ["t", "ax", "ay", "az", "gax", "gay", "gaz", "gx", "gy", "gz"];
+const rec = {
+  cap: CAP0, n: 0, dropped: 0, src: "web",
+  /** Doubles the arrays. Called from the 250 ms status timer at 75 % fill, outside the sample path. */
+  grow() {
+    const cap = this.cap * 2;
+    for (const k of REC_KEYS) { const a = new Float64Array(cap); a.set(this[k].subarray(0, this.n)); this[k] = a; }
+    this.cap = cap;
+  },
+  reset(src) { this.n = 0; this.dropped = 0; this.src = src; },
+  init() { for (const k of REC_KEYS) this[k] = new Float64Array(this.cap); },
+  push(t, ax, ay, az, gax, gay, gaz, gx, gy, gz) {
+    const i = this.n;
+    if (i >= this.cap) this.grow();                  // last resort only: the timer grows it earlier
+    if (i > 0 && t <= this.t[i - 1]) { this.dropped++; return true; }
+    this.t[i] = t; this.ax[i] = ax; this.ay[i] = ay; this.az[i] = az;
+    this.gax[i] = gax; this.gay[i] = gay; this.gaz[i] = gaz; this.gx[i] = gx; this.gy[i] = gy; this.gz[i] = gz;
+    this.n = i + 1;
+    return true;
+  }
+};
+
+rec.init();
+
+/** Circular buffer for the live chart: time (ms), three axes and the audio signal (m/s²). */
+const ring = {
+  t: new Float64Array(LIVE_CAP), a: new Float64Array(LIVE_CAP), b: new Float64Array(LIVE_CAP),
+  c: new Float64Array(LIVE_CAP), s: new Float64Array(LIVE_CAP), head: 0, count: 0,
+  clear() { this.head = 0; this.count = 0; },
+  push(t, a, b, c, s) {
+    const h = this.head;
+    this.t[h] = t; this.a[h] = a; this.b[h] = b; this.c[h] = c; this.s[h] = s;
+    this.head = (h + 1) % LIVE_CAP;
+    if (this.count < LIVE_CAP) this.count++;
+  }
+};
+
+/** Health monitor: rate over the last second and gaps above MAX_GAP_MS (scalars only). */
+const health = {
+  total: 0, lastT: -1, winStart: -1, winCount: 0, winGaps: 0, rateHz: 0, gapsLastS: 0, gapsTotal: 0, gotSample: false, lastWall: 0,
+  reset() { this.total = 0; this.lastT = -1; this.winStart = -1; this.winCount = 0; this.winGaps = 0; this.rateHz = 0; this.gapsLastS = 0; this.gapsTotal = 0; this.gotSample = false; },
+  feed(tMs) {
+    this.gotSample = true; this.lastWall = performance.now(); this.total++;
+    if (this.lastT >= 0 && tMs - this.lastT > MAX_GAP_MS) { this.winGaps++; this.gapsTotal++; }
+    this.lastT = tMs;
+    if (this.winStart < 0) this.winStart = tMs;
+    this.winCount++;
+    const span = tMs - this.winStart;
+    if (span >= 1000) {
+      this.rateHz = (this.winCount - 1) * 1000 / span;
+      this.gapsLastS = this.winGaps;
+      this.winStart = tMs; this.winCount = 1; this.winGaps = 0;
+    }
+  }
+};
+
+// ============================================================ sensing: sources (only place that knows the device API)
+/**
+ * Phone sensors. Two browser APIs, no blocking checks: whichever delivers data is used.
+ *  1. DeviceMotionEvent (all browsers). If `acceleration` (without gravity) is missing,
+ *     it is derived from accelerationIncludingGravity minus a 1 s low-pass gravity estimate.
+ *  2. Generic Sensor API (Chrome Android: LinearAccelerationSensor, Accelerometer, Gyroscope at 100 Hz),
+ *     started in parallel; once it delivers, DeviceMotion samples are ignored to avoid duplicates.
+ */
+const phoneSource = {
+  handler: null, running: false, hasGyro: false, hasGrav: false, derived: false, api: "", sensors: [], genericOk: false,
+  lpx: 0, lpy: 0, lpz: 0, lpInit: false, lpT: -1, lastT: -1,
+  /** Strictly increasing time in ms: falls back to the page clock if a browser repeats or zeroes timestamps. */
+  time(ts) {
+    let t = ts > this.lastT ? ts : performance.now();
+    if (t <= this.lastT) t = this.lastT + 0.001;
+    this.lastT = t;
+    return t;
+  },
+  gax: NaN, gay: NaN, gaz: NaN, rx: NaN, ry: NaN, rz: NaN, errors: [],
+  start(onSample) {
+    this.stop();
+    const self = this;
+    this.running = true; this.errors = []; this.lastT = -1; this.lpInit = false; this.lpT = -1; this.genericOk = false; this.derived = false;
+    this.handler = function (e) {
+      if (self.genericOk) return;
+      const a = e.acceleration, g = e.accelerationIncludingGravity, r = e.rotationRate;
+      const hasA = !!(a && a.x !== null && a.x !== undefined), hasG = !!(g && g.x !== null && g.x !== undefined);
+      if (!hasA && !hasG) return;
+      const t = self.time(e.timeStamp);
+      const hasR = !!(r && r.alpha !== null && r.alpha !== undefined);
+      let ax, ay, az;
+      if (hasA) { ax = a.x; ay = a.y; az = a.z; }
+      else {                                          // derive linear acceleration from the gravity-included one
+        const dt = self.lpT < 0 ? 0.01 : Math.max(0.001, (t - self.lpT) / 1000);
+        if (!self.lpInit) { self.lpx = g.x; self.lpy = g.y; self.lpz = g.z; self.lpInit = true; }
+        const k = 1 - Math.exp(-dt / 1.0);
+        self.lpx += k * (g.x - self.lpx); self.lpy += k * (g.y - self.lpy); self.lpz += k * (g.z - self.lpz);
+        ax = g.x - self.lpx; ay = g.y - self.lpy; az = g.z - self.lpz;
+        self.derived = true;
+      }
+      self.lpT = t;
+      self.hasGrav = hasG; self.hasGyro = hasR; self.api = "DeviceMotionEvent";
+      // rotationRate: alpha about z, beta about x, gamma about y (deg/s).
+      onSample(t, ax, ay, az, hasG ? g.x : NaN, hasG ? g.y : NaN, hasG ? g.z : NaN,
+        hasR ? r.beta : NaN, hasR ? r.gamma : NaN, hasR ? r.alpha : NaN);
+    };
+    window.addEventListener("devicemotion", this.handler);
+    this.startGeneric(onSample);
+  },
+  startGeneric(onSample) {
+    const self = this, R2D = 180 / Math.PI;
+    const make = (name, cb) => {
+      if (typeof window[name] !== "function") return null;
+      try {
+        const sn = new window[name]({ frequency: 100 });
+        sn.addEventListener("reading", () => cb(sn));
+        sn.addEventListener("error", ev => { self.errors.push(name + ": " + (ev.error ? ev.error.name : "errore")); });
+        sn.start(); self.sensors.push(sn);
+        return sn;
+      } catch (err) { self.errors.push(name + ": " + err.name); return null; }
+    };
+    make("Accelerometer", sn => { self.gax = sn.x; self.gay = sn.y; self.gaz = sn.z; });
+    make("Gyroscope", sn => { self.rx = sn.x * R2D; self.ry = sn.y * R2D; self.rz = sn.z * R2D; });
+    make("LinearAccelerationSensor", sn => {
+      if (sn.x === null || sn.x === undefined) return;
+      self.genericOk = true; self.api = "Generic Sensor API"; self.derived = false;
+      self.hasGrav = self.gax === self.gax; self.hasGyro = self.rx === self.rx;
+      onSample(self.time(sn.timestamp), sn.x, sn.y, sn.z, self.gax, self.gay, self.gaz, self.rx, self.ry, self.rz);
+    });
+  },
+  stop() {
+    if (this.handler) window.removeEventListener("devicemotion", this.handler);
+    this.handler = null; this.running = false;
+    this.sensors.forEach(sn => { try { sn.stop(); } catch (e) { /* already stopped */ } });
+    this.sensors = []; this.gax = this.gay = this.gaz = this.rx = this.ry = this.rz = NaN;
+  },
+  describe() {
+    return { type: "telefono (browser, " + (this.api || "nessun dato") + (this.derived ? ", accelerazione lineare stimata" : "") + ")", gyro: this.hasGyro, gravity: this.hasGrav };
+  }
+};
+
+/** Replays a recorded file at real speed through the same callback as the phone. */
+const fileSource = {
+  data: null, timer: 0, onEnd: null, hasGyro: false, hasGrav: false,
+  load(r) { this.data = r; this.hasGrav = r.grav !== null; },
+  start(onSample) {
+    this.stop();
+    const d = this.data, lin = d.lin, grav = d.grav;
+    let i = 0, gi = 0;
+    const t0 = performance.now();
+    this.timer = setInterval(() => {
+      const el = (performance.now() - t0) / 1000;
+      while (i < lin.size && lin.t[i] - lin.t[0] <= el) {
+        let gx = NaN, gy = NaN, gz = NaN;
+        if (grav) {
+          while (gi + 1 < grav.size && grav.t[gi + 1] <= lin.t[i]) gi++;
+          gx = grav.x[gi]; gy = grav.y[gi]; gz = grav.z[gi];
+        }
+        onSample(lin.t[i] * 1000, lin.x[i], lin.y[i], lin.z[i], gx, gy, gz, NaN, NaN, NaN);
+        i++;
+      }
+      if (i >= lin.size) { this.stop(); if (this.onEnd) this.onEnd(); }
+    }, 10);
+  },
+  stop() { clearInterval(this.timer); this.timer = 0; },
+  describe() { return { type: "file registrato (" + (this.data ? this.data.sorgente : "?") + ")", gyro: false, gravity: this.hasGrav }; }
+};
+
+// ============================================================ signal: audio driver value (scalars, no allocation)
+const sig = {
+  gx: 0, gy: 0, gz: 9.81, gInit: false, ema: 0, emaInit: false, lastT: -1, value: 0,
+  reset() { this.gInit = false; this.emaInit = false; this.lastT = -1; this.value = 0; },
+  /** Returns the smoothed audio driver (m/s²) for the selected signal. */
+  step(t, ax, ay, az, gax, gay, gaz, signal, smoothMs) {
+    const dt = this.lastT < 0 ? 0.01 : Math.max(0.001, (t - this.lastT) / 1000);
+    this.lastT = t;
+    if (gax === gax) {                       // not NaN: low-pass the gravity vector (1 s)
+      if (!this.gInit) { this.gx = gax; this.gy = gay; this.gz = gaz; this.gInit = true; }
+      const k = 1 - Math.exp(-dt / 1.0);
+      this.gx += k * (gax - this.gx); this.gy += k * (gay - this.gy); this.gz += k * (gaz - this.gz);
+    }
+    let v;
+    if (signal === "x") v = ax; else if (signal === "y") v = ay; else if (signal === "z") v = az;
+    else if (signal === "vert") {
+      const gn = Math.hypot(this.gx, this.gy, this.gz) || 1;
+      v = (ax * this.gx + ay * this.gy + az * this.gz) / gn;
+    } else v = Math.hypot(ax, ay, az);
+    if (!this.emaInit || smoothMs <= 0) { this.ema = v; this.emaInit = true; }
+    else this.ema += (1 - Math.exp(-dt * 1000 / smoothMs)) * (v - this.ema);
+    this.value = this.ema;
+    return this.ema;
+  }
+};
+const isSigned = s => s !== "mag";
+
+// ============================================================ audio: sonifier (Web Audio)
+const SOUND_DEFAULT = { on: false, preset: "continuo", signal: "mag", fMin: 220, fMax: 1320, aMax: 8, smoothMs: 40, silence: 0, wave: "sine", decOn: false, decThr: 1.0, vol: 60, limit: 70 };
+const PRESETS = {
+  continuo: { signal: "mag", silence: 0, decOn: false, wave: "sine" },
+  soglia: { signal: "mag", silence: 0.5, decOn: false, wave: "sine" },
+  decel: { signal: "vert", silence: 0, decOn: true, decThr: 1.0, wave: "triangle" }
+};
+const F_LO = 80, F_HI = 3000, DEC_F_MIN = 110, DEC_F_MAX = 440;
+const snd = Object.assign({}, SOUND_DEFAULT, store.get("sound", {}));
+snd.on = false;                                         // never start loud on page load
+
+const clamp01 = u => u < 0 ? 0 : (u > 1 ? 1 : u);
+const clampF = f => f < F_LO ? F_LO : (f > F_HI ? F_HI : f);
+const out = { f: 0, g: 0, df: 0, dg: 0 };
+/** Maps a driver value (m/s²) to tone frequencies and gains (0..1). Writes into `out`. */
+function mapTone(v, s) {
+  out.f = s.fMin; out.g = 0; out.df = DEC_F_MIN; out.dg = 0;
+  if (s.decOn && isSigned(s.signal) && v < -s.decThr) {
+    const u = clamp01((-v - s.decThr) / Math.max(0.1, s.aMax - s.decThr));
+    out.df = DEC_F_MIN * Math.pow(DEC_F_MAX / DEC_F_MIN, u); out.dg = 1;
+    return out;
+  }
+  const m = isSigned(s.signal) ? Math.max(0, v) : v;
+  if (m < s.silence) return out;
+  out.f = clampF(s.fMin * Math.pow(s.fMax / s.fMin, clamp01(m / s.aMax)));
+  out.g = 1;
+  return out;
+}
+
+const audio = {
+  ctx: null, comp: null, osc: null, dosc: null, g: null, dg: null, master: null, live: false, test: false,
+  ensure() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      const c = this.ctx = new AC();
+      const comp = c.createDynamicsCompressor();        // output limiter
+      comp.threshold.value = -12; comp.knee.value = 6; comp.ratio.value = 20; comp.attack.value = 0.003; comp.release.value = 0.1;
+      this.master = c.createGain(); this.master.gain.value = 0;
+      this.comp = comp;
+      this.master.connect(comp); comp.connect(c.destination);
+      this.osc = c.createOscillator(); this.g = c.createGain(); this.g.gain.value = 0;
+      this.dosc = c.createOscillator(); this.dosc.type = "square"; this.dg = c.createGain(); this.dg.gain.value = 0;
+      this.osc.connect(this.g); this.g.connect(this.master);
+      this.dosc.connect(this.dg); this.dg.connect(this.master);
+      this.osc.start(); this.dosc.start();
+    }
+    if (this.ctx.state === "suspended") this.ctx.resume();
+    this.applySettings();
+    return true;
+  },
+  masterLevel() { return snd.on || this.test ? 0.5 * (snd.vol / 100) * (snd.limit / 100) : 0; },
+  applySettings() {
+    if (!this.ctx) return;
+    this.osc.type = snd.wave;
+    this.master.gain.setTargetAtTime(this.masterLevel(), this.ctx.currentTime, 0.05);
+  },
+  /** Drives the continuous tones; the square deceleration tone is quieter to match loudness. */
+  drive(v) {
+    if (!this.ctx) return;
+    const o = mapTone(v, snd), now = this.ctx.currentTime;
+    this.osc.frequency.setTargetAtTime(o.f, now, 0.015);
+    this.g.gain.setTargetAtTime(o.g, now, 0.02);
+    this.dosc.frequency.setTargetAtTime(o.df, now, 0.015);
+    this.dg.gain.setTargetAtTime(o.dg * 0.35, now, 0.02);
+  },
+  quiet() { if (!this.ctx) return; const now = this.ctx.currentTime; this.g.gain.setTargetAtTime(0, now, 0.03); this.dg.gain.setTargetAtTime(0, now, 0.03); },
+  /** Plays precomputed driver values `vals` (one every `dtS` seconds) on fresh oscillators. */
+  playValues(vals, dtS, onDone) {
+    if (!this.ensure()) return;
+    const c = this.ctx, t0 = c.currentTime + 0.05, s = Object.assign({}, snd);
+    const o1 = c.createOscillator(), g1 = c.createGain(), o2 = c.createOscillator(), g2 = c.createGain(), m = c.createGain();
+    o1.type = s.wave; o2.type = "square"; g1.gain.value = 0; g2.gain.value = 0;
+    m.gain.value = 0.5 * (s.vol / 100) * (s.limit / 100);
+    o1.connect(g1); o2.connect(g2); g1.connect(m); g2.connect(m); m.connect(this.comp);
+    for (let k = 0; k < vals.length; k++) {
+      const o = mapTone(vals[k], s), tk = t0 + k * dtS;
+      o1.frequency.setTargetAtTime(o.f, tk, 0.01); g1.gain.setTargetAtTime(o.g, tk, 0.015);
+      o2.frequency.setTargetAtTime(o.df, tk, 0.01); g2.gain.setTargetAtTime(o.dg * 0.35, tk, 0.015);
+    }
+    const tEnd = t0 + vals.length * dtS;
+    g1.gain.setTargetAtTime(0, tEnd, 0.02); g2.gain.setTargetAtTime(0, tEnd, 0.02);
+    o1.start(t0); o2.start(t0); o1.stop(tEnd + 0.2); o2.stop(tEnd + 0.2);
+    o1.onended = () => { m.disconnect(); if (onDone) onDone(); };
+    return t0;
+  }
+};
+
+// ============================================================ app state
+const st = {
+  stack: ["A"], move: null, part: null, count: 1, src: "phone", side1: null, side2: null, pos1: null, plane: null,
+  calib: null, recording: false, startWall: 0, liveTimer: 0, estTimer: 0, steps: null, cad: null,
+  sessions: [], current: null, sensorActive: false, watchdog: 0
+};
+let patients = store.get("patients", []).filter(c => /^PT_\d{3}$/.test(c));
+let activePt = store.get("active", null);
+if (patients.indexOf(activePt) < 0) activePt = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+function fmtTime(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 3500); }
+function ask(title, text, ok, no) {
+  return new Promise(res => {
+    $("dlg-t").textContent = title; $("dlg-x").textContent = text; $("dlg-ok").textContent = ok; $("dlg-no").textContent = no;
+    $("dlg").hidden = false; $("dlg-ok").focus();
+    const done = v => { $("dlg").hidden = true; $("dlg-ok").onclick = $("dlg-no").onclick = null; res(v); };
+    $("dlg-ok").onclick = () => done(true); $("dlg-no").onclick = () => done(false);
+  });
+}
+
+// ============================================================ ui: navigation
+function show(id) {
+  document.querySelectorAll(".scr").forEach(s => { s.hidden = s.id !== "scr-" + id; });
+  $("title").textContent = $("scr-" + id).dataset.title;
+  $("back").hidden = id === "A";
+  window.scrollTo(0, 0);
+  if (id === "A") renderHome();
+  if (id === "C") enterSensors();
+  if (id === "F") renderSound();
+  if (id === "G") renderPatients();
+  if (id === "E") requestAnimationFrame(drawAnalysis);
+}
+function go(id) { st.stack.push(id); history.pushState({ n: st.stack.length }, ""); show(id); }
+async function back() {
+  const cur = st.stack[st.stack.length - 1];
+  if (cur === "D") { await askStop(); return; }
+  if (st.stack.length > 1) st.stack.pop();
+  if (cur === "C") stopSource();
+  show(st.stack[st.stack.length - 1]);
+}
+$("back").onclick = () => history.back();
+window.addEventListener("popstate", () => {
+  const cur = st.stack[st.stack.length - 1];
+  if (cur === "D") { history.pushState({ n: st.stack.length }, ""); askStop(); return; }
+  back();
+});
+document.querySelectorAll("[data-go]").forEach(b => { b.onclick = () => go(b.dataset.go); });
+
+function renderTop() {
+  $("pt-chip").textContent = activePt || T.noPatient;
+  $("audio-btn").setAttribute("aria-pressed", snd.on ? "true" : "false");
+  $("audio-wave").style.opacity = snd.on ? "1" : "0.25";
+  $("s-on").setAttribute("aria-pressed", snd.on ? "true" : "false");
+  $("s-on").textContent = snd.on ? T.audioOn : T.audioOff;
+}
+
+/** Renders a group of radio chips from a {value: label} map into a container with data-name. */
+function chips(box, name, labels, current, onChange) {
+  box.innerHTML = Object.keys(labels).map(k =>
+    '<label><input type="radio" name="' + name + '" value="' + k + '"' + (k === current ? " checked" : "") + "><span>" + esc(labels[k]) + "</span></label>").join("");
+  box.querySelectorAll("input").forEach(i => { i.onchange = () => onChange(i.value); });
+}
+
+// ============================================================ A: home
+function renderHome() {
+  $("a-patient").textContent = activePt ? T.patientActive(activePt) : T.patientNone;
+  $("a-empty").hidden = st.sessions.length > 0;
+  $("a-sessions").innerHTML = st.sessions.map((s, i) =>
+    '<li><span>' + esc(T.sessionsItem(s)) + '</span><button class="btn" style="width:auto" data-open="' + i + '">Apri</button></li>').join("");
+  $("a-sessions").querySelectorAll("[data-open]").forEach(b => { b.onclick = () => { st.current = st.sessions[+b.dataset.open]; openAnalysis(); }; });
+  $("a-sensor-note").textContent = "DeviceMotionEvent" in window ? T.sensorNoteOk : T.noApi;
+  renderTop();
+}
+$("a-new").onclick = () => go("B");
+/** Quick start: phone, current settings, no choices required; details can stay empty. */
+$("a-quick").onclick = () => {
+  if (!st.move) st.move = "walk";
+  st.src = "phone"; document.querySelector('input[name="src"][value="phone"]').checked = true; $("c-file-box").hidden = true;
+  startRecording();
+};
+$("a-open").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try {
+    const r = AnalisiCore.leggiCsv(await f.text());
+    const s = newSession({ move: "walk", fromFile: true });
+    s.rec = r; s.durS = r.lin.t[r.lin.size - 1] - r.lin.t[0];
+    st.sessions.unshift(s); st.current = s; openAnalysis();
+  } catch (err) { toast(err.message); }
+};
+
+// ============================================================ B: movement
+function renderMoves() {
+  $("b-moves").innerHTML = Object.keys(PROFILES).map(k => {
+    const p = PROFILES[k], l = T.moves[k];
+    return '<label><input type="radio" name="move" value="' + k + '"' + (p.enabled ? "" : " disabled") + (st.move === k ? " checked" : "") +
+      "><div><b>" + esc(l[0]) + (p.enabled ? "" : '<span class="tag">' + T.inactive + "</span>") + '</b><span class="mute small">' + esc(l[1]) + "</span></div></label>";
+  }).join("");
+  $("b-moves").querySelectorAll("input").forEach(i => { i.onchange = () => { st.move = i.value; renderProfile(); }; });
+  chips($("b-parts"), "part", T.parts, st.part, v => { st.part = v; });
+}
+function renderProfile() {
+  $("b-summary").textContent = st.move === "custom" ? T.summaryCustom : (st.move === "walk" ? "" : "Nessuna scelta: si usa Cammino. ") + T.summaryWalk;
+}
+$("b-next").onclick = () => { if (!st.move) st.move = "walk"; go("C"); };
+
+// ============================================================ C: sensors
+function renderSensorChoices() {
+  const q = n => document.querySelector('#scr-C [data-name="' + n + '"]');
+  chips(q("side1"), "side1", T.sides, st.side1, v => { st.side1 = v; });
+  chips(q("side2"), "side2", T.sides, st.side2, v => { st.side2 = v; });
+  chips(q("pos1"), "pos1", T.positions, st.pos1, v => { st.pos1 = v; });
+  chips(q("plane"), "plane", T.planes, st.plane, v => { st.plane = v; });
+}
+document.querySelectorAll('input[name="count"]').forEach(i => { i.onchange = () => { st.count = +i.value; $("c-s2").hidden = st.count !== 2; }; });
+document.querySelectorAll('input[name="src"]').forEach(i => {
+  i.onchange = () => { st.src = i.value; $("c-file-box").hidden = st.src !== "file"; stopSource(); setState(T.sensorOff, "warn"); if (st.src === "phone") startPhone(); updateStart(); };
+});
+$("c-file").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const r = AnalisiCore.leggiCsv(await f.text());
+    fileSource.load(r);
+    $("c-file-info").textContent = T.fileOk(r.lin.size, r.lin.t[r.lin.size - 1] - r.lin.t[0], r.sorgente);
+    setState(T.sensorOk, "ok"); updateStart();
+  } catch (err) { fileSource.data = null; $("c-file-info").textContent = err.message; updateStart(); }
+};
+function setState(msg, kind) { const s = $("c-state"); s.textContent = msg; s.className = "note " + kind; }
+function source() { return st.src === "file" ? fileSource : phoneSource; }
+function updateStart() {
+  // Only the replay needs a file; the phone can always start (no blocking checks).
+  $("c-start").disabled = st.src === "file" && !fileSource.data;
+  $("c-cal").disabled = st.src !== "phone";
+  $("c-activate").hidden = st.src === "file";
+  $("c-activate").textContent = phoneSource.running ? "Riattiva il sensore" : "Attiva il sensore";
+}
+function enterSensors() { renderSensorChoices(); updateStart(); if (st.src === "phone" && !phoneSource.running) startPhone(); }
+
+/** One callback for every source; runs on the event thread, allocates nothing. */
+let calSink = null;
+function onSample(t, ax, ay, az, gax, gay, gaz, gx, gy, gz) {
+  health.feed(t);
+  const v = sig.step(t, ax, ay, az, gax, gay, gaz, snd.signal, snd.smoothMs);
+  ring.push(t, ax, ay, az, v);
+  if (calSink) calSink(t, ax, ay, az, gax, gay, gaz);
+  if (st.recording) rec.push(t, ax, ay, az, gax, gay, gaz, gx, gy, gz);
+  if (snd.on && audio.ctx) audio.drive(v);
+}
+async function startPhone() {
+  // iOS asks for permission; elsewhere this is absent or answers without blocking. Never stop on its answer.
+  if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === "function") {
+    try { await DeviceMotionEvent.requestPermission(); } catch (e) { /* not a user gesture or unsupported: listen anyway */ }
+  }
+  health.reset(); sig.reset(); ring.clear();
+  phoneSource.start(onSample);
+  st.sensorActive = true; updateStart();
+  setState(T.sensorWait, "warn");
+  clearTimeout(startPhone.h);
+  startPhone.h = setTimeout(() => {
+    if (!health.gotSample && st.src === "phone") setState(T.noEvents + (phoneSource.errors.length ? " (" + phoneSource.errors.join("; ") + ")" : ""), "warn");
+  }, 3000);
+}
+function stopSource() { phoneSource.stop(); fileSource.stop(); st.sensorActive = false; calSink = null; health.reset(); }
+$("c-activate").onclick = () => { audio.ensure(); startPhone(); };
+
+/** Status refresh for C and D, and the audio watchdog (silence if samples stop). */
+setInterval(() => {
+  const now = performance.now();
+  if (health.gotSample && now - health.lastWall > 500 && snd.on && !audio.test) audio.quiet();
+  const cur = st.stack[st.stack.length - 1];
+  if (cur === "C" && st.src === "phone" && phoneSource.running && health.gotSample) {
+    if ($("c-state").className.indexOf("ok") < 0) setState(T.sensorOk + " Fonte: " + (phoneSource.api || "?") + (phoneSource.derived ? ", accelerazione lineare stimata dalla gravità." : "."), "ok");
+    $("c-rate").textContent = health.rateHz ? health.rateHz.toFixed(0) + " Hz" : "…";
+    $("c-gaps").textContent = String(health.gapsLastS);
+    $("c-grav").textContent = phoneSource.hasGrav ? "sì" : "no";
+    $("c-gyro").textContent = phoneSource.hasGyro ? "sì" : "no";
+  }
+  if (cur === "D") updateLive();
+  if (rec.n > 0.75 * rec.cap) rec.grow();
+}, 250);
+
+$("c-cal").onclick = () => {
+  const N = 1000, sm = new Float64Array(N), g = [0, 0, 0];
+  let n = 0, t0 = -1, tl = 0;
+  $("c-cal").disabled = true; $("c-cal-res").textContent = T.calRun;
+  calSink = (t, ax, ay, az, gax, gay, gaz) => {
+    if (t0 < 0) t0 = t;
+    tl = t;
+    if (n < N) { sm[n] = Math.hypot(ax, ay, az); if (gax === gax) { g[0] += gax; g[1] += gay; g[2] += gaz; } n++; }
+    $("c-cal-bar").style.width = Math.min(100, (t - t0) / 30) + "%";
+    if (t - t0 >= 3000) {
+      calSink = null;
+      let m = 0; for (let k = 0; k < n; k++) m += sm[k]; m /= n;
+      let v = 0; for (let k = 0; k < n; k++) v += (sm[k] - m) * (sm[k] - m);
+      const noise = Math.sqrt(v / n), gm = Math.hypot(g[0], g[1], g[2]) / n, hz = (n - 1) * 1000 / (tl - t0);
+      st.calib = { noise_ms2: noise, gravity_ms2: gm, rate_hz: hz };
+      const moved = noise > 0.3;
+      $("c-cal-res").textContent = moved ? T.calMoved : T.calRes(noise, gm, hz);
+      $("c-cal-res").className = "note " + (moved ? "warn" : "ok");
+      $("c-cal").disabled = false;
+    }
+  };
+};
+
+$("c-start").onclick = () => startRecording();
+function startRecording() {
+  audio.ensure();
+  rec.reset(st.src === "file" ? fileSource.data.sorgente : "web");
+  health.reset(); sig.reset(); ring.clear();
+  st.steps = null; st.cad = null;
+  st.current = newSession({ move: st.move });
+  st.recording = true; st.startWall = performance.now();
+  if (st.src === "file") {
+    fileSource.onEnd = () => { if (st.recording) { toast(T.replayEnd); finishRecording(); } };
+    fileSource.start(onSample);
+  } else if (!phoneSource.running) {
+    if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === "function") DeviceMotionEvent.requestPermission().catch(() => {});
+    phoneSource.start(onSample);
+  }
+  st.estTimer = setInterval(estimateLive, 5000);
+  requestWake();
+  go("D");
+  $("d-signal").textContent = "Audio e grafico: " + T.signals[snd.signal];
+  drawLiveLoop();
+}
+function newSession(o) {
+  const d = new Date();
+  return {
+    code: activePt, move: o.move || "walk", moveLabel: T.moves[o.move || "walk"][0], part: st.part, side1: st.side1, side2: st.side2,
+    count: st.count, pos1: st.pos1, plane: st.plane, calib: st.calib, fromFile: !!o.fromFile,
+    when: d.toLocaleDateString("it-IT") + " " + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }),
+    stamp: d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + String(d.getHours()).padStart(2, "0") + String(d.getMinutes()).padStart(2, "0"),
+    durS: 0, rec: null, result: null, error: null, sound: Object.assign({}, snd), source: null
+  };
+}
+
+// ============================================================ D: live
+let wake = null;
+async function requestWake() { try { if (navigator.wakeLock) wake = await navigator.wakeLock.request("screen"); } catch (e) { wake = null; } }
+function updateLive() {
+  // Clock time since Avvia: runs even when the sensor sends nothing.
+  const el = (performance.now() - st.startWall) / 1000;
+  $("d-time").textContent = $("solo-time").textContent = fmtTime(el);
+  $("d-rate").textContent = health.rateHz ? health.rateHz.toFixed(0) : "—";
+  $("d-n").textContent = String(rec.n);
+  const live = PROFILES[st.current.move].liveSteps;
+  $("d-steps").textContent = live && st.steps !== null ? String(st.steps) : "—";
+  $("d-cad").textContent = live && st.cad !== null ? st.cad.toFixed(0) : "—";
+  $("solo-steps").textContent = "Passi: " + (live && st.steps !== null ? st.steps : "—");
+  const h = $("d-health");
+  if (!health.gotSample) {
+    h.className = "note err";
+    h.innerHTML = '<span class="rec-dot"></span>' + esc(el < 2 ? T.sensorWait : T.noData(phoneSource.errors));
+    return;
+  }
+  const low = health.rateHz > 0 && health.rateHz < MIN_RATE_HZ, gaps = health.gapsLastS > 0;
+  h.className = "note " + (low || gaps ? "warn" : "ok");
+  h.innerHTML = '<span class="rec-dot"></span>' + esc(low ? T.lowRate(health.rateHz.toFixed(0)) + (gaps ? " " + T.gapsWarn(health.gapsLastS) : "") : (gaps ? T.gapsWarn(health.gapsLastS) : T.healthOk));
+}
+/** Live estimate with the existing analysis code (≥ 12 s of data), outside the sample callback. */
+function estimateLive() {
+  if (!st.recording || !PROFILES[st.current.move].liveSteps) return;
+  if (rec.n < 2 || rec.t[rec.n - 1] - rec.t[0] < 12000) return;
+  try { const r = AnalisiCore.analizza(buildRecording()); st.steps = r.metriche.passi_picchi; st.cad = r.metriche.cadenza_picchi; }
+  catch (e) { /* not enough valid data yet */ }
+}
+/** Builds the analisi-core input from the session store (copies; called off the sample path). */
+function buildRecording() {
+  const n = rec.n, t0 = rec.t[0];
+  const lin = { t: new Float64Array(n), x: rec.ax.slice(0, n), y: rec.ay.slice(0, n), z: rec.az.slice(0, n), size: n };
+  for (let i = 0; i < n; i++) lin.t[i] = (rec.t[i] - t0) / 1000;
+  let grav = null;
+  if (n > 1 && rec.gax[0] === rec.gax[0]) grav = { t: lin.t, x: rec.gax.slice(0, n), y: rec.gay.slice(0, n), z: rec.gaz.slice(0, n), size: n };
+  const gyro = n > 1 && rec.gx[0] === rec.gx[0] ? { x: rec.gx.slice(0, n), y: rec.gy.slice(0, n), z: rec.gz.slice(0, n) } : null;
+  return { sorgente: rec.src, lin: lin, grav: grav, campioniScartati: rec.dropped, gyro: gyro };
+}
+document.querySelectorAll('input[name="axes"]').forEach(i => { i.onchange = () => drawLegend(); });
+function drawLegend() {
+  const three = document.querySelector('input[name="axes"]:checked').value === "3";
+  $("d-legend").innerHTML = three ? '<span><i style="background:var(--x)"></i>X</span><span><i style="background:var(--y)"></i>Y</span><span><i style="background:var(--z)"></i>Z</span><span>m/s², ultimi 5 s</span>'
+    : '<span><i style="background:var(--x)"></i>' + esc(T.signals[snd.signal]) + "</span><span>m/s², ultimi 5 s, smorzato come l'audio</span>";
+}
+function sizeCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const c = cv.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
+  return { c: c, w: r.width, h: r.height };
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let lastDraw = 0;
+function drawLiveLoop(ts) {
+  if (st.stack[st.stack.length - 1] !== "D" || !st.recording) return;
+  requestAnimationFrame(drawLiveLoop);
+  if (ts && ts - lastDraw < 33) return;                  // about 30 fps
+  lastDraw = ts || 0;
+  if ($("solo").hidden === false) return;
+  const { c, w, h } = sizeCanvas($("d-chart"));
+  c.clearRect(0, 0, w, h);
+  if (ring.count < 2) return;
+  const three = document.querySelector('input[name="axes"]:checked').value === "3";
+  const last = (ring.head - 1 + LIVE_CAP) % LIVE_CAP, tEnd = ring.t[last], tStart = tEnd - 5000;
+  let lo = -1, hi = 1;
+  for (let k = 0; k < ring.count; k++) {
+    const i = (ring.head - ring.count + k + LIVE_CAP) % LIVE_CAP;
+    if (ring.t[i] < tStart) continue;
+    if (three) { lo = Math.min(lo, ring.a[i], ring.b[i], ring.c[i]); hi = Math.max(hi, ring.a[i], ring.b[i], ring.c[i]); }
+    else { lo = Math.min(lo, ring.s[i]); hi = Math.max(hi, ring.s[i]); }
+  }
+  const pad = 0.1 * (hi - lo), y = v => h - 8 - (v - lo + pad) / (hi - lo + 2 * pad) * (h - 16), x = t => (t - tStart) / 5000 * w;
+  c.strokeStyle = css("--line"); c.lineWidth = 1; c.beginPath(); c.moveTo(0, y(0)); c.lineTo(w, y(0)); c.stroke();
+  c.fillStyle = css("--mute"); c.font = "12px system-ui"; c.fillText(hi.toFixed(1) + " m/s²", 6, 14); c.fillText(lo.toFixed(1), 6, h - 6);
+  const lines = three ? [["a", "--x"], ["b", "--y"], ["c", "--z"]] : [["s", "--x"]];
+  for (const [key, col] of lines) {
+    const arr = ring[key];
+    c.strokeStyle = css(col); c.lineWidth = 2; c.beginPath();
+    let first = true;
+    for (let k = 0; k < ring.count; k++) {
+      const i = (ring.head - ring.count + k + LIVE_CAP) % LIVE_CAP;
+      if (ring.t[i] < tStart) continue;
+      if (first) { c.moveTo(x(ring.t[i]), y(arr[i])); first = false; } else c.lineTo(x(ring.t[i]), y(arr[i]));
+    }
+    c.stroke();
+  }
+}
+$("d-solo").onclick = () => { $("solo").hidden = false; };
+$("solo-exit").onclick = () => { $("solo").hidden = true; };
+$("d-stop").onclick = $("solo-stop").onclick = () => askStop();
+async function askStop() {
+  if (!st.recording) return;
+  if (await ask(T.stopQ, T.stopX, T.stopOk, T.stopNo)) finishRecording();
+}
+function finishRecording() {
+  if (!st.current || st.current.rec) return;
+  st.recording = false;
+  clearInterval(st.estTimer);
+  stopSource(); audio.quiet();
+  if (wake) { wake.release().catch(() => {}); wake = null; }
+  $("solo").hidden = true;
+  const s = st.current;
+  s.source = source().describe();
+  if (rec.n >= 2) { s.rec = buildRecording(); s.durS = s.rec.lin.t[rec.n - 1]; }
+  else s.error = T.tooShort;
+  st.sessions.unshift(s);
+  // Replace B, C, D in the history with E: back from Analysis returns Home.
+  st.stack = ["A"];
+  openAnalysis();
+}
+
+// ============================================================ E: analysis
+let ePan = 0, eSel = -1, playhead = -1;
+function openAnalysis() {
+  const s = st.current;
+  if (s.rec && !s.result && !s.error && PROFILES[s.move].analysis) {
+    try { s.result = AnalisiCore.analizza(s.rec); } catch (e) { s.error = e.message; }
+  }
+  if (st.stack[st.stack.length - 1] !== "E") go("E"); else show("E");
+  renderAnalysis();
+}
+function renderAnalysis() {
+  const s = st.current, r = s.result;
+  $("e-head").textContent = (s.code || "Senza codice") + " · " + s.moveLabel + " · " + s.when;
+  const bits = [];
+  if (s.rec) bits.push(fmtTime(s.durS) + " min", s.rec.lin.size + " campioni", "formato " + s.rec.sorgente);
+  if (s.source) bits.push(s.source.type);
+  if (s.pos1) bits.push("posizione: " + T.positions[s.pos1]);
+  if (s.side1) bits.push("lato: " + T.sides[s.side1]);
+  if (s.plane) bits.push("piano " + T.planes[s.plane].toLowerCase());
+  $("e-src").textContent = bits.join(" · ");
+  const errs = [];
+  if (s.error) errs.push('<p class="note err">' + esc(s.error) + "</p>");
+  if (!PROFILES[s.move].analysis) errs.push('<p class="note warn">' + esc(T.analysisOnlyWalk) + "</p>");
+  $("e-error").innerHTML = errs.join("");
+  $("e-body").hidden = !s.rec;
+  if (!s.rec) return;
+  const durS = s.durS;
+  $("e-pan").max = String(Math.max(0, Math.floor(durS - 10)));
+  ePan = 0; eSel = -1; $("e-pan").value = "0"; $("e-pan-v").textContent = "0 s";
+  // Intervals table (steps, peak method).
+  const tb = $("e-int");
+  if (r && r.picchi.size > 1) {
+    const rows = [];
+    for (let q = 1; q < r.picchi.size; q++) {
+      const a = r.picchi.tempi[q - 1], b = r.picchi.tempi[q], d = b - a;
+      rows.push('<tr data-q="' + q + '"><td>' + q + '</td><td class="n">' + a.toFixed(2) + '</td><td class="n">' + d.toFixed(3) + '</td><td class="n">' + (60 / d).toFixed(0) +
+        '</td><td><button class="play" data-play="' + q + '" aria-label="Ascolta intervallo ' + q + '">▶</button></td></tr>');
+    }
+    tb.innerHTML = rows.join("");
+  } else tb.innerHTML = '<tr><td colspan="5" class="mute">Nessun intervallo: ' + (r ? "nessun passo rilevato." : "metriche non calcolate.") + "</td></tr>";
+  tb.querySelectorAll("[data-play]").forEach(b => { b.onclick = ev => { ev.stopPropagation(); playInterval(+b.dataset.play); }; });
+  tb.querySelectorAll("tr[data-q]").forEach(tr => { tr.onclick = () => selectInterval(+tr.dataset.q, true); });
+  // Metrics, each with the configuration used (CLAUDE.md rule).
+  if (r) {
+    $("e-metrics").innerHTML = AnalisiCore.principali(r).map(p => "<tr><td>" + esc(p[0]) + '</td><td class="n">' + esc(p[1]) + (p[2] ? ' <span class="mute small">' + esc(p[2]) + "</span>" : "") + "</td></tr>").join("");
+    const cfg = Object.assign({}, r.qualita, r.configurazione);
+    $("e-config").innerHTML = Object.keys(cfg).map(k => "<tr><td>" + esc(k) + '</td><td class="n">' + esc(AnalisiCore.formatta(cfg[k])) + "</td></tr>").join("");
+  } else {
+    $("e-metrics").innerHTML = '<tr><td class="mute">Nessuna metrica per questa sessione.</td></tr>';
+    $("e-config").innerHTML = "";
+  }
+  $("e-lr").textContent = T.lrNone(s.side1 ? T.sides[s.side1].toLowerCase() : "");
+  drawAnalysis();
+}
+document.querySelectorAll('input[name="view"]').forEach(i => {
+  i.onchange = () => { const tbl = i.value === "table" && i.checked; $("e-table-box").hidden = !tbl; $("e-chart-box").hidden = tbl; if (!tbl) drawAnalysis(); };
+});
+$("e-pan").oninput = () => { ePan = +$("e-pan").value; $("e-pan-v").textContent = ePan.toFixed(1) + " s"; drawAnalysis(); };
+function selectInterval(q, scroll) {
+  eSel = q;
+  const r = st.current.result, a = r.picchi.tempi[q - 1] - st.current.rec.lin.t[0];
+  ePan = Math.max(0, Math.min(+$("e-pan").max, a - 2)); $("e-pan").value = String(ePan); $("e-pan-v").textContent = ePan.toFixed(1) + " s";
+  document.querySelectorAll("#e-int tr").forEach(tr => tr.classList.toggle("sel", +tr.dataset.q === q));
+  if (scroll) drawAnalysis();
+}
+/** Index of the gravity sample at or before lin.t[i]; call with increasing i (app files have separate times). */
+function gravIndexer(rc) {
+  const g = rc.grav, L = rc.lin;
+  let gi = 0;
+  return i => { if (!g) return -1; while (gi + 1 < g.size && g.t[gi + 1] <= L.t[i]) gi++; return gi; };
+}
+/** Driver values for samples i0..i1 of a recording, same signal and smoothing as live (warm-up 2 s). */
+function driverValues(rc, t0s, t1s) {
+  const lin = rc.lin, g = rc.grav;
+  let i = 0; while (i < lin.size && lin.t[i] < t0s - 2) i++;
+  sig.reset();
+  const vals = [], times = [], gi = gravIndexer(rc);
+  for (; i < lin.size && lin.t[i] <= t1s; i++) {
+    const tm = lin.t[i] * 1000, k = gi(i);
+    const v = sig.step(tm, lin.x[i], lin.y[i], lin.z[i], k >= 0 ? g.x[k] : NaN, k >= 0 ? g.y[k] : NaN, k >= 0 ? g.z[k] : NaN, snd.signal, snd.smoothMs);
+    if (lin.t[i] >= t0s) { vals.push(v); times.push(lin.t[i]); }
+  }
+  return { vals: vals, times: times };
+}
+/** Resamples irregular driver values to a 10 ms grid for scheduling. */
+function toGrid(dv) {
+  const out = [];
+  if (dv.times.length < 2) return out;
+  let j = 0;
+  for (let t = dv.times[0]; t <= dv.times[dv.times.length - 1]; t += 0.01) {
+    while (j + 1 < dv.times.length && dv.times[j + 1] <= t) j++;
+    out.push(dv.vals[j]);
+  }
+  return out;
+}
+function playSpan(a, b) {
+  const s = st.current, grid = toGrid(driverValues(s.rec, a, b));
+  if (grid.length < 2) return;
+  const t0 = audio.playValues(grid, 0.01, () => { playhead = -1; drawAnalysis(); });
+  if (t0 === undefined) return;
+  const tick = () => {
+    if (!audio.ctx || playhead < 0) return;
+    playhead = a + (audio.ctx.currentTime - t0);
+    if (playhead > b) { playhead = -1; drawAnalysis(); return; }
+    drawAnalysis(); requestAnimationFrame(tick);
+  };
+  playhead = a; requestAnimationFrame(tick);
+}
+function playInterval(q) {
+  const r = st.current.result;
+  selectInterval(q, false);
+  playSpan(r.picchi.tempi[q - 1], r.picchi.tempi[q]);
+}
+$("e-listen").onclick = () => { const t0 = st.current.rec.lin.t[0] + ePan; playSpan(t0, t0 + 10); };
+function drawAnalysis() {
+  const s = st.current;
+  if (!s || !s.rec || $("scr-E").hidden || $("e-chart-box").hidden) return;
+  const { c, w, h } = sizeCanvas($("e-chart"));
+  c.clearRect(0, 0, w, h);
+  const lin = s.rec.lin, r = s.result, base = lin.t[0], a = base + ePan, b = a + 10;
+  const x = t => (t - a) / 10 * w;
+  // Excluded walking windows (grey).
+  if (r) {
+    const win = r.configurazione.finestra_cammino_s;
+    c.fillStyle = css("--line");
+    r.finestreAccettate.forEach((ok, k) => { if (!ok) { const t0 = r.serie.inizio + k * win; c.fillRect(x(t0), 0, x(t0 + win) - x(t0), h); } });
+  }
+  const dv = driverValues(s.rec, a, b);
+  let lo = -1, hi = 1;
+  for (const v of dv.vals) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const pad = 0.1 * (hi - lo), y = v => h - 8 - (v - lo + pad) / (hi - lo + 2 * pad) * (h - 16);
+  c.strokeStyle = css("--mute"); c.globalAlpha = 0.4; c.beginPath(); c.moveTo(0, y(0)); c.lineTo(w, y(0)); c.stroke(); c.globalAlpha = 1;
+  if (r && eSel > 0) {
+    c.fillStyle = css("--pri"); c.globalAlpha = 0.15;
+    c.fillRect(x(r.picchi.tempi[eSel - 1]), 0, x(r.picchi.tempi[eSel]) - x(r.picchi.tempi[eSel - 1]), h); c.globalAlpha = 1;
+  }
+  c.strokeStyle = css("--x"); c.lineWidth = 1.6; c.beginPath();
+  dv.vals.forEach((v, k) => { const px = x(dv.times[k]), py = y(v); if (k === 0) c.moveTo(px, py); else c.lineTo(px, py); });
+  c.stroke();
+  if (r) {
+    c.strokeStyle = css("--dec"); c.lineWidth = 1.5;
+    for (let q = 0; q < r.picchi.size; q++) { const t = r.picchi.tempi[q]; if (t >= a && t <= b) { c.beginPath(); c.moveTo(x(t), 0); c.lineTo(x(t), h); c.stroke(); } }
+  }
+  if (playhead >= 0) { c.strokeStyle = css("--snd"); c.lineWidth = 3; c.beginPath(); c.moveTo(x(playhead), 0); c.lineTo(x(playhead), h); c.stroke(); }
+  c.fillStyle = css("--mute"); c.font = "12px system-ui";
+  c.fillText(hi.toFixed(1) + " m/s²", 6, 14); c.fillText(ePan.toFixed(0) + " s", 6, h - 6); c.fillText((ePan + 10).toFixed(0) + " s", w - 34, h - 6);
+}
+window.addEventListener("resize", () => { drawAnalysis(); });
+
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  toast(T.copyDone);
+}
+const num = v => v === v ? String(v) : "";
+function baseName(s) { return (s.code || "senza-codice") + "_" + s.move + "_" + s.stamp; }
+$("e-exp-data").onclick = () => {
+  const s = st.current, L = s.rec.lin, G = s.rec.grav, Y = s.rec.gyro;
+  const lines = ["t_ms,ax,ay,az,gx,gy,gz,agx,agy,agz"], gi = gravIndexer(s.rec);
+  for (let i = 0; i < L.size; i++) {
+    const k = gi(i);
+    lines.push([(L.t[i] * 1000).toFixed(3), L.x[i], L.y[i], L.z[i], Y ? num(Y.x[i]) : "", Y ? num(Y.y[i]) : "", Y ? num(Y.z[i]) : "",
+      k >= 0 ? num(G.x[k]) : "", k >= 0 ? num(G.y[k]) : "", k >= 0 ? num(G.z[k]) : ""].join(","));
+  }
+  download(baseName(s) + ".csv", lines.join("\r\n") + "\r\n");
+};
+$("e-exp-rep").onclick = () => {
+  const s = st.current;
+  if (!s.result) { toast("Nessuna metrica da esportare."); return; }
+  download(baseName(s) + "_report.csv", AnalisiCore.reportCsv(s.result, {
+    codice: s.code || "", profilo: s.move, parte_corpo: s.part || "", posizione: s.pos1 || "", lato: s.side1 || "", piano: s.plane || "",
+    sensori: s.count, sorgente: s.source ? s.source.type : "file", segnale_audio: s.sound.signal
+  }));
+};
+
+// ============================================================ F: sound editor
+const RNG = [["fmin", "fMin", " Hz"], ["fmax", "fMax", " Hz"], ["amax", "aMax", " m/s²"], ["smooth", "smoothMs", " ms"], ["silence", "silence", " m/s²"], ["dec-thr", "decThr", " m/s²"], ["vol", "vol", " %"], ["limit", "limit", " %"]];
+function saveSound() { const c = Object.assign({}, snd); delete c.on; store.set("sound", c); audio.applySettings(); renderTop(); }
+function renderSound() {
+  chips($("f-presets"), "fpreset", T.presets, snd.preset, applyPreset);
+  $("f-signal").innerHTML = Object.keys(T.signals).map(k => '<option value="' + k + '"' + (k === snd.signal ? " selected" : "") + ">" + esc(T.signals[k]) + "</option>").join("");
+  RNG.forEach(([id, key, unit]) => { $("f-" + id).value = String(snd[key]); $("f-" + id + "-v").textContent = snd[key] + unit; });
+  chips(document.querySelector('#scr-F [data-name="wave"]'), "wave", T.waves, snd.wave, v => { snd.wave = v; snd.preset = null; saveSound(); renderSound(); });
+  $("f-dec-on").checked = snd.decOn;
+  $("f-dec-on").disabled = !isSigned(snd.signal);
+  $("f-dec-note").textContent = isSigned(snd.signal) ? "Sotto la soglia negativa suona un timbro diverso (onda quadra, registro grave), più acuto quanto più forte è la decelerazione." : T.signedNeeded;
+  $("f-dec-thr").disabled = !snd.decOn || !isSigned(snd.signal);
+  $("f-map").textContent = T.map(snd);
+  $("f-test-v").textContent = (+$("f-test").value).toFixed(1) + " m/s²";
+  $("f-test").min = isSigned(snd.signal) ? "-10" : "0";
+}
+function applyPreset(p) { Object.assign(snd, PRESETS[p]); snd.preset = p; saveSound(); renderSound(); renderSheetPresets(); }
+$("f-signal").onchange = () => { snd.signal = $("f-signal").value; snd.preset = null; if (!isSigned(snd.signal)) snd.decOn = false; saveSound(); renderSound(); };
+RNG.forEach(([id, key]) => {
+  $("f-" + id).oninput = () => {
+    snd[key] = +$("f-" + id).value;
+    if (key === "fMin" && snd.fMax <= snd.fMin) snd.fMax = Math.min(3000, snd.fMin + 100);
+    if (key === "fMax" && snd.fMin >= snd.fMax) snd.fMin = Math.max(100, snd.fMax - 100);
+    if (key !== "vol" && key !== "limit") snd.preset = null;
+    saveSound(); renderSound();
+    if (audio.test) audio.drive(+$("f-test").value);
+  };
+});
+$("f-dec-on").onchange = () => { snd.decOn = $("f-dec-on").checked; snd.preset = null; saveSound(); renderSound(); };
+$("f-test").oninput = () => { $("f-test-v").textContent = (+$("f-test").value).toFixed(1) + " m/s²"; if (audio.test) audio.drive(+$("f-test").value); };
+$("f-test-btn").onclick = () => {
+  if (!audio.ensure()) return;
+  audio.test = !audio.test;
+  $("f-test-btn").setAttribute("aria-pressed", String(audio.test));
+  $("f-test-btn").textContent = audio.test ? "■ Ferma la prova" : "▶ Prova il suono";
+  audio.applySettings();
+  if (audio.test) audio.drive(+$("f-test").value); else audio.quiet();
+};
+$("f-reset").onclick = () => { const on = snd.on; Object.assign(snd, SOUND_DEFAULT); snd.on = on; saveSound(); renderSound(); renderSheetPresets(); };
+
+// ============================================================ quick audio sheet (every screen, 2 taps)
+function renderSheetPresets() { chips($("s-presets"), "spreset", T.presets, snd.preset, applyPreset); $("s-vol").value = String(snd.vol); $("s-vol-v").textContent = snd.vol + " %"; }
+$("audio-btn").onclick = () => { renderSheetPresets(); renderTop(); $("sheet").hidden = false; };
+$("s-on").onclick = () => {
+  snd.on = !snd.on;
+  if (snd.on) audio.ensure(); else audio.quiet();
+  audio.applySettings(); renderTop();
+};
+$("s-vol").oninput = () => { snd.vol = +$("s-vol").value; $("s-vol-v").textContent = snd.vol + " %"; saveSound(); };
+$("s-close").onclick = () => { $("sheet").hidden = true; };
+$("sheet").onclick = e => { if (e.target === $("sheet")) $("sheet").hidden = true; };
+$("s-more").onclick = () => { $("sheet").hidden = true; if (st.stack[st.stack.length - 1] !== "F") go("F"); };
+
+// ============================================================ G: patients and profiles
+function renderPatients() {
+  $("g-list").innerHTML = patients.length ? patients.map(c =>
+    '<li><label class="sw" style="flex:1"><input type="radio" name="pt" value="' + c + '"' + (c === activePt ? " checked" : "") + ">" + esc(c) + "</label>" +
+    '<button class="btn" style="width:auto" data-del="' + c + '">Elimina</button></li>').join("") : '<li class="mute">Nessun codice. Aggiungine uno, oppure registra senza codice.</li>';
+  $("g-list").querySelectorAll('input[name="pt"]').forEach(i => { i.onchange = () => { activePt = i.value; store.set("active", activePt); renderTop(); }; });
+  $("g-list").querySelectorAll("[data-del]").forEach(b => {
+    b.onclick = async () => {
+      const c = b.dataset.del;
+      if (!(await ask(T.delPatient(c), T.delPatientX, "Elimina", "Annulla"))) return;
+      patients = patients.filter(x => x !== c); store.set("patients", patients);
+      if (activePt === c) { activePt = null; store.set("active", null); }
+      renderPatients(); renderTop();
+    };
+  });
+  $("g-profiles").innerHTML = Object.keys(PROFILES).map(k => '<li><span><b>' + esc(T.moves[k][0]) + "</b><br><span class=\"mute small\">" + esc(T.moves[k][1]) + "</span></span>" +
+    (PROFILES[k].enabled ? '<span class="tag">attivo</span>' : '<span class="tag">' + T.inactive + "</span>") + "</li>").join("");
+}
+$("g-add").onclick = () => {
+  const c = $("g-code").value.trim().toUpperCase(), err = $("g-err");
+  if (!/^PT_\d{3}$/.test(c)) { err.textContent = T.codeBad; err.hidden = false; return; }
+  if (patients.indexOf(c) >= 0) { err.textContent = T.codeDup; err.hidden = false; return; }
+  err.hidden = true; patients.push(c); patients.sort(); activePt = c;
+  store.set("patients", patients); store.set("active", c); $("g-code").value = "";
+  renderPatients(); renderTop();
+};
+$("g-code").onkeydown = e => { if (e.key === "Enter") $("g-add").click(); };
+
+// ============================================================ start
+if (typeof AnalisiCore === "undefined") document.body.insertAdjacentHTML("afterbegin", '<p class="note err">analisi-core.js non caricato: l\'analisi non funzionerà.</p>');
+history.replaceState({ n: 1 }, "");
+renderMoves(); renderProfile(); drawLegend(); renderTop(); show("A");
+}
+</script>
+</body>
+</html>

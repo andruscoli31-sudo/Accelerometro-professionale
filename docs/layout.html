@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Sonificazione gait – layout dell'app</title>
+<style>
+:root{
+  --bg:#fbfbfa; --fg:#1d1d1b; --muted:#5f5f5a; --line:#d9d8d3; --card:#ffffff;
+  --accent:#2f5d8a; --accent-soft:#e6eef6; --audio:#7a3e9d; --audio-soft:#f1e8f6;
+  --warn:#9a5b00; --warn-soft:#fbf0dc; --ok:#2e6b3a;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#161615; --fg:#ecebe6; --muted:#a8a7a0; --line:#3a3936; --card:#1f1f1d;
+    --accent:#8db6df; --accent-soft:#22303d; --audio:#c79be0; --audio-soft:#2f2437;
+    --warn:#e3b05c; --warn-soft:#3a2f1c; --ok:#8fcf9b; }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:920px;margin:0 auto;padding:16px 16px 64px}
+h1{font-size:1.6rem;line-height:1.25;margin:.4em 0 .2em}
+h2{font-size:1.3rem;margin:2.2em 0 .6em;padding-top:.6em;border-top:1px solid var(--line)}
+h3{font-size:1.08rem;margin:1.4em 0 .4em}
+p,li{max-width:70ch}
+small,.muted{color:var(--muted)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;
+  background:var(--accent-soft);padding:0 .25em;border-radius:3px;overflow-wrap:anywhere}
+a{color:var(--accent)}
+nav.toc{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:16px 0}
+nav.toc ol{margin:.3em 0;padding-left:1.3em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:14px 0}
+.card h3{margin-top:.2em}
+.tag{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:10px;border:1px solid var(--line);color:var(--muted);margin-left:6px;vertical-align:middle}
+.audio{background:var(--audio-soft);border-left:4px solid var(--audio);padding:6px 10px;border-radius:4px;margin:.6em 0}
+.note{background:var(--warn-soft);border-left:4px solid var(--warn);padding:6px 10px;border-radius:4px;margin:.6em 0}
+dl.screen{margin:.4em 0;display:grid;grid-template-columns:8.5em 1fr;gap:4px 12px}
+dl.screen dt{font-weight:600;color:var(--muted)}
+dl.screen dd{margin:0}
+dl.screen ul{margin:0;padding-left:1.1em}
+@media (max-width:560px){ dl.screen{grid-template-columns:1fr} dl.screen dd{margin-bottom:6px} }
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:.94rem;margin:.6em 0}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--accent-soft)}
+svg{max-width:100%;height:auto;display:block}
+svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--fg)}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.box-accent{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+.box-audio{fill:var(--audio-soft);stroke:var(--audio);stroke-width:1.5}
+.arrow{stroke:var(--muted);stroke-width:1.6;fill:none;marker-end:url(#freccia)}
+.arrow-audio{stroke:var(--audio);stroke-width:1.4;fill:none;stroke-dasharray:4 3;marker-end:url(#freccia-audio)}
+/* Mockup */
+.phones{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px;margin:12px 0}
+.phone{border:2px solid var(--muted);border-radius:18px;padding:10px;background:var(--card);min-height:420px;display:flex;flex-direction:column;gap:6px}
+.phone .titolo{font-size:.8rem;color:var(--muted);text-align:center;margin-bottom:2px}
+.bar{display:flex;justify-content:space-between;align-items:center;font-size:.82rem;border-bottom:1px solid var(--line);padding-bottom:4px}
+.blk{border:1px dashed var(--muted);border-radius:6px;padding:6px;font-size:.8rem;color:var(--muted);text-align:center}
+.blk.alto{min-height:90px;display:flex;align-items:center;justify-content:center}
+.btn{border:1.5px solid var(--accent);border-radius:8px;padding:7px;text-align:center;font-size:.85rem;color:var(--accent);background:var(--accent-soft)}
+.btn.big{padding:16px;font-size:1rem;font-weight:600}
+.btn.stop{border-color:var(--warn);color:var(--warn);background:var(--warn-soft)}
+.btn.aud{border-color:var(--audio);color:var(--audio);background:var(--audio-soft)}
+.row{display:flex;gap:6px}
+.row>*{flex:1}
+.num{font-size:1.6rem;font-weight:700;text-align:center;color:var(--fg)}
+.lst{border:1px solid var(--line);border-radius:6px;font-size:.78rem}
+.lst div{padding:4px 6px;border-bottom:1px solid var(--line)}
+.lst div:last-child{border-bottom:0}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{border:1px solid var(--line);border-radius:12px;padding:2px 8px;font-size:.74rem}
+.chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.spacer{flex:1}
+.decision{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:12px 0;background:var(--card)}
+.decision .spazio{border:1px dashed var(--muted);border-radius:6px;min-height:3.2em;margin-top:6px;padding:6px;color:var(--muted);font-size:.9rem}
+dl.gloss dt{font-weight:600;margin-top:.7em}
+dl.gloss dd{margin:.1em 0 0 0}
+footer{margin-top:3em;font-size:.85rem;color:var(--muted)}
+@media print{ nav.toc{display:none} .phone{break-inside:avoid} .card{break-inside:avoid} }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Sonificazione gait – layout generale dell'app</h1>
+<p class="muted">Bozza di progetto, 4 dicembre 2026. Documento di lavoro: descrive schermate e architettura, non la logica di analisi. Le parti segnate “decisione aperta” attendono una scelta dell'utente.</p>
+
+<nav class="toc" aria-label="Indice">
+<strong>Indice</strong>
+<ol>
+<li><a href="#panoramica">Panoramica e flusso</a></li>
+<li><a href="#schermate">Schermate A–G</a></li>
+<li><a href="#mockup">Mockup a basso dettaglio</a></li>
+<li><a href="#architettura">Architettura dei moduli</a></li>
+<li><a href="#estendere">Come si estende l'app</a></li>
+<li><a href="#decisioni">Decisioni aperte</a></li>
+<li><a href="#glossario">Glossario</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ 1 -->
+<h2 id="panoramica">1. Panoramica e flusso</h2>
+<p>L'app legge uno o due accelerometri (oggi quello del telefono, in futuro sensori esterni sul corpo), mostra il segnale e lo trasforma in suono per aiutare il paziente e il fisioterapista durante l'esercizio. Il primo movimento completo è il <strong>cammino</strong>; la struttura è pensata per aggiungere altri movimenti (braccia, esercizi) e altre parti del corpo (talloni, caviglie, cosce, polsi, tronco) senza riscrivere le schermate.</p>
+<p>Tre principi guidano il layout:</p>
+<ul>
+<li><strong>Nessuna funzione obbligatoria.</strong> Grafico, contatori, audio, calibrazione, vista sinistra/destra: tutto si accende e si spegne. Il profilo del movimento decide solo i valori di partenza.</li>
+<li><strong>Audio ovunque, in due tocchi.</strong> Ogni schermata che mostra dati ha il pulsante <em>Audio</em>: un tocco apre il pannello rapido, un secondo tocco cambia l'impostazione.</li>
+<li><strong>Il movimento è un dato, non una schermata.</strong> Le schermate leggono il profilo (soglie, filtro, metriche, suoni) e si adattano; aggiungere un movimento significa aggiungere un profilo.</li>
+</ul>
+
+<figure>
+<svg viewBox="0 0 760 330" role="img" aria-labelledby="flusso-t">
+<title id="flusso-t">Flusso delle schermate: Home, scelta movimento, configurazione sensori, acquisizione, analisi; editor suoni e profili raggiungibili da più punti</title>
+<defs>
+<marker id="freccia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a8984"/></marker>
+<marker id="freccia-audio" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a3e9d"/></marker>
+</defs>
+<!-- riga principale -->
+<rect class="box-accent" x="10"  y="40" width="120" height="58" rx="8"/><text x="70"  y="65" text-anchor="middle" font-weight="600">A · Home</text><text x="70" y="84" text-anchor="middle" font-size="12">sessioni, profili</text>
+<rect class="box"        x="160" y="40" width="130" height="58" rx="8"/><text x="225" y="65" text-anchor="middle" font-weight="600">B · Movimento</text><text x="225" y="84" text-anchor="middle" font-size="12">e parte del corpo</text>
+<rect class="box"        x="320" y="40" width="130" height="58" rx="8"/><text x="385" y="65" text-anchor="middle" font-weight="600">C · Sensori</text><text x="385" y="84" text-anchor="middle" font-size="12">1–2, calibrazione</text>
+<rect class="box"        x="480" y="40" width="120" height="58" rx="8"/><text x="540" y="65" text-anchor="middle" font-weight="600">D · Live</text><text x="540" y="84" text-anchor="middle" font-size="12">grafico, contatori</text>
+<rect class="box"        x="630" y="40" width="120" height="58" rx="8"/><text x="690" y="65" text-anchor="middle" font-weight="600">E · Analisi</text><text x="690" y="84" text-anchor="middle" font-size="12">intervalli, metriche</text>
+<path class="arrow" d="M130 69 H158"/><path class="arrow" d="M290 69 H318"/><path class="arrow" d="M450 69 H478"/><path class="arrow" d="M600 69 H628"/>
+<text x="304" y="34" text-anchor="middle" font-size="11" class="muted">profilo</text>
+<text x="615" y="34" text-anchor="middle" font-size="11">Stop</text>
+<!-- home → analisi (sessioni passate) -->
+<path class="arrow" d="M70 98 V128 H690 V100"/><text x="380" y="122" text-anchor="middle" font-size="11">apri una sessione passata</text>
+<!-- riga secondaria -->
+<rect class="box-audio" x="250" y="210" width="190" height="62" rx="8"/><text x="345" y="236" text-anchor="middle" font-weight="600">F · Editor suoni</text><text x="345" y="256" text-anchor="middle" font-size="12">regole, volume, limiti</text>
+<rect class="box"       x="10"  y="210" width="190" height="62" rx="8"/><text x="105" y="236" text-anchor="middle" font-weight="600">G · Profili e pazienti</text><text x="105" y="256" text-anchor="middle" font-size="12">solo codici anonimi</text>
+<path class="arrow" d="M50 98 V208"/>
+<path class="arrow" d="M200 241 H248"/><text x="224" y="233" text-anchor="middle" font-size="11">suoni</text>
+<!-- audio da D, E, C -->
+<path class="arrow-audio" d="M540 98 V180 H400 V208"/>
+<path class="arrow-audio" d="M700 98 V190 H420 V208"/>
+<path class="arrow-audio" d="M385 98 V150 H330 V208"/>
+<text x="560" y="175" font-size="11" fill="#7a3e9d">pulsante “Audio” (2 tocchi)</text>
+<text x="10" y="310" font-size="12">Linee continue: navigazione. Linee tratteggiate viola: accesso rapido all'audio.</text>
+</svg>
+</figure>
+
+<!-- ============================================================ 2 -->
+<h2 id="schermate">2. Schermate A–G</h2>
+<p>Per ogni schermata: scopo, elementi, azioni, stati vuoti ed errori, e dove si collega l'audio. Gli elementi segnati <span class="tag">opz.</span> si possono nascondere dalle impostazioni o dal profilo.</p>
+
+<div class="card" id="scr-a">
+<h3>A · Home</h3>
+<dl class="screen">
+<dt>Scopo</dt><dd>Punto di partenza: iniziare una misurazione o ritrovare una sessione.</dd>
+<dt>Elementi</dt><dd><ul>
+<li>Pulsante grande <em>Nuova misurazione</em>.</li>
+<li>Elenco sessioni passate: data e ora, codice paziente (es. <code>PT_001</code>), movimento, durata, icona di stato salute del segnale.</li>
+<li>Filtro per codice paziente e per movimento <span class="tag">opz.</span></li>
+<li>Accesso a <em>Profili e pazienti</em> (G) e <em>Suoni</em> (F).</li>
+</ul></dd>
+<dt>Azioni</dt><dd>Tocco su una sessione → E (Analisi). Pressione lunga → esporta (zip) o elimina, con conferma.</dd>
+<dt>Stato vuoto</dt><dd>“Nessuna sessione registrata. Premi Nuova misurazione per iniziare.”</dd>
+<dt>Errori</dt><dd>Sessione illeggibile o incompleta: resta in elenco con avviso e pulsante “Dettagli”; non viene cancellata in automatico.</dd>
+<dt>Audio</dt><dd>Nessun dato mostrato, quindi nessun pannello rapido. Da qui si apre l'Editor suoni (F).</dd>
+</dl>
+</div>
+
+<div class="card" id="scr-b">
+<h3>B · Scelta movimento e parte del corpo</h3>
+<dl class="screen">
+<dt>Scopo</dt><dd>Scegliere che cosa si misura: il movimento carica un <em>profilo</em> con soglie, filtro, metriche e suoni di partenza.</dd>
+<dt>Elementi</dt><dd><ul>
+<li>Griglia di movimenti: <strong>Cammino</strong> (attivo), <strong>Braccio / esercizi</strong> (visibile ma “in arrivo”), <strong>Personalizzato</strong>.</li>
+<li>Parte del corpo: talloni, caviglie, cosce, polsi, tronco. Le parti non previste dal movimento sono disattivate, non nascoste, con spiegazione.</li>
+<li>Codice paziente (scelta da elenco o nuovo codice, formato <code>PT_</code> + tre cifre).</li>
+<li>Riepilogo del profilo che verrà caricato, con link “Modifica profilo”.</li>
+</ul></dd>
+<dt>Azioni</dt><dd>Avanti → C. “Personalizzato” apre un profilo vuoto da completare in G.</dd>
+<dt>Stato vuoto</dt><dd>Nessun paziente: si può proseguire con un codice nuovo generato al momento.</dd>
+<dt>Errori</dt><dd>Codice in formato errato: messaggio sotto il campo, pulsante Avanti disattivato.</dd>
+<dt>Audio</dt><dd>Anteprima dei suoni del profilo (tasto ▶ accanto al riepilogo).</dd>
+</dl>
+</div>
+
+<div class="card" id="scr-c">
+<h3>C · Configurazione sensori</h3>
+<dl class="screen">
+<dt>Scopo</dt><dd>Preparare i sensori e verificare che funzionino prima di registrare.</dd>
+<dt>Elementi</dt><dd><ul>
+<li>Numero di sensori: 1 o 2. Con 2 la schermata si divide in colonne <em>Sinistra</em> / <em>Destra</em>.</li>
+<li>Posizione del telefono: tasca, calzino, mano, altro. <strong>Nessun valore preselezionato</strong> finché la decisione D1 è aperta: l'utente deve scegliere.</li>
+<li>Piano di analisi: sagittale, frontale, trasverso (con piccolo disegno del corpo).</li>
+<li>Per ogni sensore: stato (collegato, frequenza misurata in Hz, batteria se disponibile), indicatore verde/giallo/rosso dal monitor di salute (sotto 95 Hz o buchi oltre 20 ms = giallo).</li>
+<li>Calibrazione a riposo di 3 s <span class="tag">opz.</span>: barra di avanzamento e richiesta “resta fermo”.</li>
+<li>Pulsante <em>Avvia</em>.</li>
+</ul></dd>
+<dt>Azioni</dt><dd>Calibra; Avvia → D. Avvia è attivo solo se ogni sensore scelto è collegato e la posizione è indicata.</dd>
+<dt>Stato vuoto</dt><dd>Secondo sensore non disponibile (oggi c'è solo il telefono): l'opzione “2 sensori” mostra “nessun sensore esterno trovato”.</dd>
+<dt>Errori</dt><dd>Sensore assente o frequenza troppo bassa: messaggio chiaro e possibilità di proseguire comunque, con l'avviso che verrà salvato nella sessione. Calibrazione interrotta da movimento: “Movimento rilevato, ripeti”.</dd>
+<dt>Audio</dt><dd>Pulsante <em>Audio</em>: prova del suono con il segnale dal vivo prima di registrare.</dd>
+</dl>
+</div>
+
+<div class="card" id="scr-d">
+<h3>D · Acquisizione live</h3>
+<dl class="screen">
+<dt>Scopo</dt><dd>Registrare l'esercizio con feedback visivo e sonoro.</dd>
+<dt>Elementi</dt><dd><ul>
+<li>Grafico in tempo reale <span class="tag">opz.</span>: un asse (es. verticale o modulo) o tre assi, selezionabili con un interruttore.</li>
+<li>Contatori grandi <span class="tag">opz.</span>: tempo, passi (o ripetizioni), cadenza. Con 2 sensori: un contatore per lato.</li>
+<li>Indicatore di salute del segnale sempre visibile (piccolo, in alto).</li>
+<li>Interruttore <em>Solo audio</em>: oscura lo schermo (nero, luminosità minima) lasciando attivi registrazione e suono; si esce con un tocco lungo.</li>
+<li>Pulsante <em>Audio</em> sempre visibile in alto a destra.</li>
+<li>Pulsante <em>Stop</em> con conferma (“Fermare e salvare?” Salva / Continua).</li>
+</ul></dd>
+<dt>Azioni</dt><dd>Stop → salvataggio → E. Il blocco schermo o il cambio app non interrompono la registrazione.</dd>
+<dt>Stato vuoto</dt><dd>Primi secondi senza dati: “In attesa del segnale…”.</dd>
+<dt>Errori</dt><dd>Calo di frequenza o buco: segnale giallo e annotazione nel file, senza fermare la registrazione. Spazio su disco quasi esaurito: avviso e stop automatico con salvataggio.</dd>
+<dt>Audio</dt><dd>Punto principale del feedback sonoro. Pannello rapido: acceso/spento, volume, schema di suono, una regola alla volta attivabile.</dd>
+</dl>
+</div>
+
+<div class="card" id="scr-e">
+<h3>E · Analisi</h3>
+<dl class="screen">
+<dt>Scopo</dt><dd>Rivedere una sessione, scegliere intervalli e leggerne le metriche.</dd>
+<dt>Elementi</dt><dd><ul>
+<li>Curva del segnale con zoom e scorrimento.</li>
+<li>Selezione di intervalli: a mano (trascinando) oppure automatica, in finestre temporali (es. 10 s) o in fasi di durata fissata.</li>
+<li>Per ogni intervallo: etichetta, colore e <em>suono assegnato</em> (riascolto dell'intervallo sonificato).</li>
+<li>Tabella metriche (cadenza, tempi di passo, variabilità, ecc.), ciascuna con la configurazione usata.</li>
+<li>Vista sinistra/destra affiancata quando la sessione ha due sensori.</li>
+<li>Interruttore <em>Grafico / Tabella</em>.</li>
+<li>Esporta: CSV, testo, PDF, zip della sessione.</li>
+</ul></dd>
+<dt>Azioni</dt><dd>Aggiungi/elimina intervallo; assegna suono; confronta due intervalli; esporta.</dd>
+<dt>Stato vuoto</dt><dd>Sessione troppo corta per le metriche: grafico visibile, tabella con “non calcolabile” e motivo.</dd>
+<dt>Errori</dt><dd>File danneggiato: messaggio con dettagli tecnici richiudibili. Metrica non affidabile (pochi intervalli): valore mostrato con avviso.</dd>
+<dt>Audio</dt><dd>Pulsante <em>Audio</em>: riproduzione sonificata dell'intervallo selezionato, con le stesse regole dell'acquisizione.</dd>
+</dl>
+<p class="note">Oggi esiste già una schermata Analisi (fase 3, in <code>main</code>) con grafici, tabella ed esportazione per il cammino. Questo layout la estende (intervalli, suoni, sinistra/destra) senza cambiarne il calcolo.</p>
+</div>
+
+<div class="card" id="scr-f">
+<h3>F · Editor suoni</h3>
+<dl class="screen">
+<dt>Scopo</dt><dd>Decidere come il movimento diventa suono. Usato spesso, quindi deve essere semplice.</dd>
+<dt>Elementi</dt><dd><ul>
+<li>Schemi pronti (“Cammino base”, “Solo ritmo”, “Silenzioso tranne errori”) e “Personalizza”.</li>
+<li>Regole di associazione, ognuna con interruttore:
+  <ul>
+  <li>accelerazione zero → suono grave;</li>
+  <li>accelerazione massima → suono acuto;</li>
+  <li>massima decelerazione → suono distinto (timbro diverso);</li>
+  <li>evento passo → clic <span class="tag">opz.</span></li>
+  </ul></li>
+<li>Anteprima: tasto <em>Prova</em> per ogni regola e prova dell'intero schema su un segnale di esempio.</li>
+<li>Volume generale e <strong>limiti di sicurezza</strong>: volume massimo, intervallo di frequenze (es. 200–2000 Hz), numero massimo di suoni al secondo, dissolvenza in entrata e in uscita per evitare scatti.</li>
+<li>Salva nel profilo del movimento.</li>
+</ul></dd>
+<dt>Azioni</dt><dd>Prova, ripristina predefiniti, salva nel profilo, duplica schema.</dd>
+<dt>Stato vuoto</dt><dd>Nessuna regola attiva: “L'audio è acceso ma non suona nulla: attiva almeno una regola”.</dd>
+<dt>Errori</dt><dd>Valori fuori dai limiti: riportati al limite con messaggio. Uscita audio non disponibile (es. cuffie scollegate): avviso.</dd>
+<dt>Audio</dt><dd>È la schermata dell'audio. Il pannello rapido delle altre schermate ne mostra solo una parte.</dd>
+</dl>
+</div>
+
+<div class="card" id="scr-g">
+<h3>G · Profili e pazienti</h3>
+<dl class="screen">
+<dt>Scopo</dt><dd>Gestire profili di movimento e codici paziente.</dd>
+<dt>Elementi</dt><dd><ul>
+<li>Profili per movimento e parte del corpo: soglie (es. τ, W<sub>min</sub>), filtro, metriche visibili, schema di suono, elementi della UI accesi/spenti.</li>
+<li>Indicazione “profilo di fabbrica” / “modificato”, con ripristino.</li>
+<li>Scheda paziente minimale: <strong>solo il codice</strong> (es. <code>PT_001</code>) e l'elenco delle sue sessioni. Nessun nome, data di nascita o dato sanitario; nessun campo note libero, per non introdurre dati identificativi per errore.</li>
+</ul></dd>
+<dt>Azioni</dt><dd>Crea, duplica, modifica, ripristina profilo; crea codice paziente; esporta/importa profili (file JSON).</dd>
+<dt>Stato vuoto</dt><dd>Solo profili di fabbrica; nessun paziente: “Il primo codice verrà creato alla prima misurazione”.</dd>
+<dt>Errori</dt><dd>Codice già esistente; profilo importato con parametri sconosciuti (rifiutato con elenco dei campi).</dd>
+<dt>Audio</dt><dd>Lo schema di suono fa parte del profilo; link diretto all'Editor suoni (F).</dd>
+</dl>
+</div>
+
+<h3>Il pannello audio rapido</h3>
+<p>In C, D ed E un pulsante <em>Audio</em> fisso apre un pannello dal basso (primo tocco). Il pannello contiene solo i controlli più usati, ognuno raggiungibile con il secondo tocco:</p>
+<ul>
+<li>audio acceso / spento;</li>
+<li>volume (cursore con il limite di sicurezza segnato);</li>
+<li>schema di suono (scelta tra quelli salvati);</li>
+<li>interruttori delle singole regole;</li>
+<li>link “Editor completo” (F) e “Salva nel profilo”.</li>
+</ul>
+<p>Le modifiche valgono subito; “Salva nel profilo” le rende predefinite per quel movimento.</p>
+
+<!-- ============================================================ 3 -->
+<h2 id="mockup">3. Mockup a basso dettaglio</h2>
+<p class="muted">Solo blocchi e pulsanti, per discutere posizione e priorità degli elementi. Colori e stile non sono definitivi.</p>
+
+<div class="phones">
+
+<div class="phone" aria-label="Mockup Home">
+<div class="titolo">A · Home</div>
+<div class="bar"><span>Sonificazione gait</span><span>⚙</span></div>
+<div class="btn big">Nuova misurazione</div>
+<div class="muted" style="font-size:.78rem">Sessioni recenti</div>
+<div class="lst">
+<div>04/12 16:06 · PT_001 · Cammino · 2:31</div>
+<div>04/12 15:44 · PT_001 · Cammino · 1:10</div>
+<div>03/12 10:12 · PT_002 · Cammino · 3:05</div>
+</div>
+<div class="spacer"></div>
+<div class="row"><div class="btn">Profili e pazienti</div><div class="btn aud">Suoni</div></div>
+</div>
+
+<div class="phone" aria-label="Mockup scelta movimento">
+<div class="titolo">B · Movimento</div>
+<div class="bar"><span>← Nuova misurazione</span><span></span></div>
+<div class="row"><div class="btn">Cammino</div><div class="blk">Braccio<br><small>in arrivo</small></div></div>
+<div class="row"><div class="blk">Esercizi<br><small>in arrivo</small></div><div class="btn">Personalizzato</div></div>
+<div class="muted" style="font-size:.78rem">Parte del corpo</div>
+<div class="chips"><span class="chip on">Talloni</span><span class="chip">Caviglie</span><span class="chip">Cosce</span><span class="chip">Polsi</span><span class="chip">Tronco</span></div>
+<div class="blk">Codice paziente: PT_001 ▾</div>
+<div class="blk">Profilo: Cammino base · τ 0,14 · ▶ suoni</div>
+<div class="spacer"></div>
+<div class="btn big">Avanti</div>
+</div>
+
+<div class="phone" aria-label="Mockup configurazione sensori">
+<div class="titolo">C · Sensori</div>
+<div class="bar"><span>← Sensori</span><span class="btn aud" style="padding:2px 8px">Audio</span></div>
+<div class="chips"><span class="chip on">1 sensore</span><span class="chip">2 sensori</span></div>
+<div class="muted" style="font-size:.78rem">Posizione del telefono (scegli)</div>
+<div class="chips"><span class="chip">Tasca</span><span class="chip">Calzino</span><span class="chip">Mano</span><span class="chip">Altro</span></div>
+<div class="muted" style="font-size:.78rem">Piano</div>
+<div class="chips"><span class="chip on">Sagittale</span><span class="chip">Frontale</span><span class="chip">Trasverso</span></div>
+<div class="blk">Telefono · ● 100 Hz · nessun buco</div>
+<div class="btn">Calibra a riposo (3 s)</div>
+<div class="spacer"></div>
+<div class="btn big">Avvia</div>
+</div>
+
+<div class="phone" aria-label="Mockup acquisizione live">
+<div class="titolo">D · Live</div>
+<div class="bar"><span>● REC 01:24 · 100 Hz</span><span class="btn aud" style="padding:2px 8px">Audio</span></div>
+<div class="chips"><span class="chip on">1 asse</span><span class="chip">3 assi</span></div>
+<div class="blk alto">grafico in tempo reale</div>
+<div class="row"><div><div class="num">126</div><div class="muted" style="text-align:center;font-size:.75rem">passi</div></div><div><div class="num">92</div><div class="muted" style="text-align:center;font-size:.75rem">passi/min</div></div></div>
+<div class="blk">Solo audio ◯</div>
+<div class="spacer"></div>
+<div class="btn big stop">Stop</div>
+</div>
+
+<div class="phone" aria-label="Mockup analisi">
+<div class="titolo">E · Analisi</div>
+<div class="bar"><span>← PT_001 · 04/12</span><span class="btn aud" style="padding:2px 8px">Audio</span></div>
+<div class="chips"><span class="chip on">Grafico</span><span class="chip">Tabella</span><span class="chip">Sx | Dx</span></div>
+<div class="blk alto">curva con intervalli colorati</div>
+<div class="lst">
+<div>Int. 1 · 0–10 s · suono A ▶</div>
+<div>Int. 2 · 10–20 s · suono B ▶</div>
+<div>+ aggiungi intervallo</div>
+</div>
+<div class="blk">Cadenza 84 passi/min · CV 32 %</div>
+<div class="spacer"></div>
+<div class="row"><div class="btn">Esporta</div><div class="btn">Confronta</div></div>
+</div>
+
+<div class="phone" aria-label="Mockup editor suoni">
+<div class="titolo">F · Editor suoni</div>
+<div class="bar"><span>← Suoni</span><span>Salva</span></div>
+<div class="chips"><span class="chip on">Cammino base</span><span class="chip">Solo ritmo</span><span class="chip">Personalizza</span></div>
+<div class="lst">
+<div>◉ Acc. zero → grave · ▶ Prova</div>
+<div>◉ Acc. massima → acuto · ▶ Prova</div>
+<div>◉ Max decelerazione → timbro diverso · ▶</div>
+<div>◯ Passo → clic · ▶</div>
+</div>
+<div class="blk">Volume ━━━━━●──┃ limite</div>
+<div class="blk">Frequenze 200–2000 Hz · max 10 suoni/s</div>
+<div class="spacer"></div>
+<div class="row"><div class="btn">Ripristina</div><div class="btn aud">Prova tutto</div></div>
+</div>
+
+<div class="phone" aria-label="Mockup pannello audio rapido">
+<div class="titolo">Pannello audio rapido (in C, D, E)</div>
+<div class="blk alto" style="min-height:150px">schermata sottostante oscurata</div>
+<div class="bar"><strong>Audio</strong><span>✕</span></div>
+<div class="blk">Acceso ◉</div>
+<div class="blk">Volume ━━━━●───┃</div>
+<div class="chips"><span class="chip on">Cammino base</span><span class="chip">Solo ritmo</span></div>
+<div class="chips"><span class="chip on">grave</span><span class="chip on">acuto</span><span class="chip on">decel.</span><span class="chip">clic</span></div>
+<div class="row"><div class="btn">Editor completo</div><div class="btn">Salva nel profilo</div></div>
+</div>
+
+</div>
+
+<!-- ============================================================ 4 -->
+<h2 id="architettura">4. Architettura dei moduli</h2>
+<p>Ogni modulo ha un compito solo e dipende soltanto da quelli sotto di lui. La UI non conosce il tipo di sensore né il movimento: riceve dati e un profilo.</p>
+
+<figure>
+<svg viewBox="0 0 760 470" role="img" aria-labelledby="arch-t">
+<title id="arch-t">Schema dei moduli: UI in alto; sotto acquisizione, audio, profili movimento e persistenza; poi elaborazione del segnale; in basso l'interfaccia comune dei sensori con le implementazioni telefono, replay e sensore esterno</title>
+<rect class="box-accent" x="20" y="16" width="720" height="62" rx="8"/>
+<text x="380" y="42" text-anchor="middle" font-weight="600">ui</text>
+<text x="380" y="62" text-anchor="middle" font-size="12">schermate A–G, grafici Canvas, pannello audio · testi italiani in un solo file di risorse</text>
+
+<rect class="box" x="20"  y="128" width="165" height="74" rx="8"/><text x="102" y="155" text-anchor="middle" font-weight="600">acquisition</text><text x="102" y="174" text-anchor="middle" font-size="11">sessione, buffer circolari,</text><text x="102" y="189" text-anchor="middle" font-size="11">monitor di salute</text>
+<rect class="box-audio" x="205" y="128" width="165" height="74" rx="8"/><text x="287" y="155" text-anchor="middle" font-weight="600">audio</text><text x="287" y="174" text-anchor="middle" font-size="11">regole → parametri sonori,</text><text x="287" y="189" text-anchor="middle" font-size="11">motore, limiti di sicurezza</text>
+<rect class="box" x="390" y="128" width="165" height="74" rx="8"/><text x="472" y="155" text-anchor="middle" font-weight="600">movement</text><text x="472" y="174" text-anchor="middle" font-size="11">profili: soglie, filtro,</text><text x="472" y="189" text-anchor="middle" font-size="11">metriche, suoni, UI</text>
+<rect class="box" x="575" y="128" width="165" height="74" rx="8"/><text x="657" y="155" text-anchor="middle" font-weight="600">storage</text><text x="657" y="174" text-anchor="middle" font-size="11">CSV + meta.json, profili,</text><text x="657" y="189" text-anchor="middle" font-size="11">codici paziente, esporta</text>
+
+<rect class="box" x="70" y="252" width="670" height="62" rx="8"/>
+<text x="405" y="278" text-anchor="middle" font-weight="600">signal (elaborazione del segnale)</text>
+<text x="405" y="298" text-anchor="middle" font-size="12">filtri, ricampionamento, assi, eventi (passi, ripetizioni), metriche · Kotlin puro, nessuna dipendenza Android</text>
+
+<rect class="box-accent" x="20" y="364" width="250" height="62" rx="8"/>
+<text x="145" y="390" text-anchor="middle" font-weight="600">sensing: SensorSource</text>
+<text x="145" y="410" text-anchor="middle" font-size="12">start · stop · flusso di Sample</text>
+<rect class="box" x="300" y="364" width="135" height="62" rx="8"/><text x="367" y="390" text-anchor="middle" font-weight="600">PhoneSource</text><text x="367" y="410" text-anchor="middle" font-size="11">telefono (oggi)</text>
+<rect class="box" x="450" y="364" width="135" height="62" rx="8"/><text x="517" y="390" text-anchor="middle" font-weight="600">ReplaySource</text><text x="517" y="410" text-anchor="middle" font-size="11">file registrati, test</text>
+<rect class="box" x="600" y="364" width="140" height="62" rx="8"/><text x="670" y="390" text-anchor="middle" font-weight="600">BleImuSource</text><text x="670" y="410" text-anchor="middle" font-size="11">sensore esterno (futuro)</text>
+<path class="arrow" d="M298 395 H272"/><path class="arrow" d="M448 395 C420 440 300 440 250 428"/><path class="arrow" d="M598 395 C560 455 260 455 200 428"/>
+
+<!-- dipendenze verso il basso -->
+<path class="arrow" d="M102 78 V126"/><path class="arrow" d="M287 78 V126"/><path class="arrow" d="M472 78 V126"/><path class="arrow" d="M657 78 V126"/>
+<path class="arrow" d="M120 202 V250"/><path class="arrow" d="M287 202 V250"/><path class="arrow" d="M472 202 V250"/>
+<path class="arrow" d="M45 202 V362"/>
+<text x="20" y="455" font-size="12">Le frecce vanno da chi usa a chi è usato. Solo i moduli sotto <tspan font-style="italic">sensing/source</tspan> conoscono un sensore specifico.</text>
+</svg>
+</figure>
+
+<div class="scroll">
+<table>
+<thead><tr><th>Modulo</th><th>Responsabilità</th><th>Dipende da</th><th>Oggi nel repository</th></tr></thead>
+<tbody>
+<tr><td><code>sensing</code></td><td>Interfaccia <code>SensorSource</code>, modello <code>Sample</code>, sorgenti concrete (solo in <code>source</code>).</td><td>—</td><td><code>sensing-core</code>: <code>SensorSource</code>, <code>Sample</code>; app: <code>PhoneSource</code></td></tr>
+<tr><td><code>acquisition</code></td><td>Avvio/stop di una sessione, buffer circolari a dimensione fissa, monitor di salute (≥ 95 Hz, buchi ≤ 20 ms), passaggio dei dati a scrittura, grafico e audio.</td><td>sensing, signal</td><td><code>AsyncSampleWriter</code>, <code>StreamHealthMonitor</code></td></tr>
+<tr><td><code>signal</code></td><td>Filtri, ricampionamento, assi, eventi, metriche. Puro calcolo, testabile senza telefono.</td><td>—</td><td><code>sensing-core/analysis</code> (cammino, fase 3)</td></tr>
+<tr><td><code>movement</code></td><td>Profili: parametri (τ, W<sub>min</sub>, filtro), quali eventi e metriche calcolare, suoni e UI predefiniti. Un movimento = un profilo + eventuale rilevatore di eventi.</td><td>signal (per i tipi)</td><td>da creare (oggi c'è <code>AnalysisConfig</code> per il cammino)</td></tr>
+<tr><td><code>audio</code></td><td>Regole di mappatura (segnale → altezza, timbro, volume), limiti di sicurezza, motore audio su thread proprio.</td><td>signal (per i tipi), movement</td><td>da creare</td></tr>
+<tr><td><code>storage</code></td><td>Sessioni (CSV + <code>meta.json</code>), profili (JSON), codici paziente, esportazione zip.</td><td>sensing (per <code>Sample</code>)</td><td><code>SessionWriter</code>, <code>SessionExporter</code></td></tr>
+<tr><td><code>ui</code></td><td>Schermate, grafici, pannello audio. Nessun calcolo e nessun accesso diretto al sensore.</td><td>acquisition, movement, audio, storage, signal (risultati)</td><td><code>MainActivity</code>, <code>AnalisiActivity</code>, viste Canvas</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>Thread e flusso dei dati durante l'acquisizione</h3>
+<ol>
+<li><strong>Thread dei sensori</strong> (già in uso): riceve i campioni e li copia in buffer circolari di numeri primitivi preallocati (<code>LongArray</code> per i tempi in ns, <code>FloatArray</code>/<code>DoubleArray</code> per gli assi in m/s²). Nessuna allocazione, nessuna scrittura su disco, nessun suono generato qui.</li>
+<li><strong>Thread di elaborazione</strong>: legge i buffer a blocchi, aggiorna eventi e contatori, calcola i parametri sonori e li pubblica come pochi valori (es. frequenza in Hz, volume 0–1) in una struttura condivisa senza blocchi.</li>
+<li><strong>Thread audio</strong> (priorità alta): genera il suono leggendo solo l'ultimo valore pubblicato; se l'elaborazione è in ritardo, mantiene il suono precedente invece di bloccarsi.</li>
+<li><strong>Thread di scrittura</strong> (già in uso): svuota il buffer su file a blocchi, senza <code>flush()</code> per singolo campione.</li>
+<li><strong>Thread UI</strong>: ridisegna il grafico a frequenza limitata (es. 30 volte al secondo) e solo la parte nuova; i contatori cambiano solo quando cambia il valore.</li>
+</ol>
+<p class="note">Il campione resta quello fissato dalla specifica (<code>t_ns</code>, <code>sensor_id</code>, <code>ax ay az</code>, <code>gx gy gz</code> nullable). L'oggetto <code>Sample</code> si usa ai confini (lettura di file, test, scrittura); nel ciclo di acquisizione i suoi campi viaggiano nei buffer primitivi. Oggi <code>SensorSource.start</code> consegna un oggetto <code>Sample</code> per campione: è una differenza da risolvere nella fase di implementazione (vedi D5).</p>
+
+<h3>Regole di qualità del codice</h3>
+<ul>
+<li>Unità esplicite nei nomi o nei tipi: <code>periodUs</code>, <code>timestampNs</code>, <code>accelMps2</code>, <code>frequencyHz</code>, <code>durationS</code>.</li>
+<li>Test unitari per filtro, ricampionamento e conteggio dei passi, con tolleranze dichiarate (oggi: 1e-9 relativa o 1e-12 assoluta tra Kotlin e JavaScript; criteri S1–S10 in <code>docs/analisi-specifica.md</code>).</li>
+<li>Identificatori e commenti in inglese per il codice nuovo; testi della UI in italiano nel solo file <code>res/values/strings.xml</code>.</li>
+<li>Nessuna dipendenza nuova senza motivazione scritta. Per i grafici: Canvas nativo. Per l'audio: <code>AudioTrack</code> di Android per partire; Oboe (C++) solo se le misure di latenza lo richiedono, come previsto dalla fase 5 della roadmap.</li>
+<li>Nessun permesso INTERNET; nessun dato anagrafico.</li>
+</ul>
+
+<!-- ============================================================ 5 -->
+<h2 id="estendere">5. Come si estende l'app</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Voglio aggiungere…</th><th>Cosa si cambia</th><th>Cosa NON si cambia</th></tr></thead>
+<tbody>
+<tr><td><strong>Un nuovo movimento</strong> (es. flesso-estensione del braccio)</td>
+<td><ol style="margin:0;padding-left:1.1em">
+<li>Un profilo in <code>movement</code>: nome, parti del corpo ammesse, piano predefinito, parametri (soglie, filtro), metriche da mostrare, schema di suono.</li>
+<li>Se servono eventi nuovi (es. ripetizioni invece di passi): un rilevatore in <code>signal</code> che implementa l'interfaccia comune degli eventi, con i suoi test.</li>
+<li>I testi dei nomi in <code>strings.xml</code>.</li>
+</ol></td>
+<td>Schermate, grafici, pannello audio, sensori, salvataggio.</td></tr>
+<tr><td><strong>Un nuovo sensore</strong> (es. IMU Bluetooth sul tallone)</td>
+<td><ol style="margin:0;padding-left:1.1em">
+<li>Una classe in <code>sensing/source</code> che implementa <code>SensorSource</code> e produce campioni nel modello fisso (con <code>gx gy gz</code> se presenti).</li>
+<li>La sua voce nell'elenco delle sorgenti disponibili (schermata C la mostra in automatico).</li>
+<li>Verifica con il monitor di salute: ≥ 95 Hz, buchi ≤ 20 ms.</li>
+</ol></td>
+<td>Elaborazione, profili, audio, UI.</td></tr>
+<tr><td><strong>Una nuova parte del corpo</strong></td>
+<td>Una voce nell'elenco delle parti del corpo e, nei profili interessati, gli assi e i parametri per quella posizione.</td>
+<td>Codice delle schermate.</td></tr>
+<tr><td><strong>Una nuova regola sonora</strong></td>
+<td>Una regola nel modulo <code>audio</code> (ingresso: grandezza del segnale; uscita: altezza, timbro o volume entro i limiti) e la sua etichetta in <code>strings.xml</code>.</td>
+<td>Acquisizione ed elaborazione.</td></tr>
+<tr><td><strong>Una nuova metrica</strong></td>
+<td>Funzione in <code>signal</code> con test e unità, voce nei profili che la usano, documentazione nella specifica.</td>
+<td>Schermata E (la tabella legge l'elenco dal risultato).</td></tr>
+<tr><td><strong>Il secondo sensore</strong> (sinistra/destra)</td>
+<td>Già previsto: <code>sensor_id</code> nel campione, vista affiancata in C, D, E. Servono solo l'appaiamento dei due flussi nel tempo e le metriche di simmetria.</td>
+<td>Il modello del campione.</td></tr>
+</tbody>
+</table>
+</div>
+
+<!-- ============================================================ 6 -->
+<h2 id="decisioni">6. Decisioni aperte</h2>
+<p>Ogni riquadro ha uno spazio per la decisione. Finché è vuoto, l'app usa il comportamento indicato come “provvisorio”.</p>
+
+<div class="decision">
+<strong>D1 · Posizione del telefono</strong>
+<p>Tasca, calzino, mano o altro? Cambia gli assi attesi e le soglie (τ nel calzino è 0,14 m/s², provvisorio).</p>
+<p class="muted">Provvisorio: nessun default, la scelta è obbligatoria nella schermata C e viene salvata nella sessione.</p>
+<div class="spazio">Decisione: </div>
+</div>
+
+<div class="decision">
+<strong>D2 · Movimenti della prossima versione</strong>
+<p>Quali movimenti oltre al cammino: braccio (flesso-estensione, abduzione), esercizi specifici, tronco (già previsto come controllo nella fase 0)?</p>
+<p class="muted">Provvisorio: solo cammino attivo; gli altri visibili come “in arrivo”.</p>
+<div class="spazio">Decisione: </div>
+</div>
+
+<div class="decision">
+<strong>D3 · “Solo audio”: obbligatorio o facoltativo?</strong>
+<p>Deve essere sempre disponibile, attivo di default per alcuni esercizi, o solo un'opzione?</p>
+<p class="muted">Provvisorio: facoltativo, spento di default, attivabile dal profilo.</p>
+<div class="spazio">Decisione: </div>
+</div>
+
+<div class="decision">
+<strong>D4 · Lingua degli identificatori nel codice esistente</strong>
+<p>Il codice già in <code>main</code> (fasi 2 e 3) usa in parte nomi italiani (<code>AnalisiCammino</code>, <code>Passi</code>, <code>Registrazione</code>). La nuova regola chiede identificatori in inglese. Rinominare il codice esistente o applicare la regola solo al codice nuovo?</p>
+<p class="muted">Provvisorio: solo il codice nuovo in inglese; nessuna modifica al codice esistente senza approvazione.</p>
+<div class="spazio">Decisione: </div>
+</div>
+
+<div class="decision">
+<strong>D5 · Consegna dei campioni senza allocazioni</strong>
+<p>L'interfaccia <code>SensorSource</code> attuale crea un oggetto <code>Sample</code> per ogni campione. Per rispettare “nessuna allocazione nel ciclo di acquisizione” serve una variante che scriva direttamente nei buffer primitivi. Il modello del campione non cambia, ma la firma di <code>start</code> sì: va approvata e riportata nella specifica.</p>
+<p class="muted">Provvisorio: interfaccia invariata finché non si decide.</p>
+<div class="spazio">Decisione: </div>
+</div>
+
+<div class="decision">
+<strong>D6 · Limiti di sicurezza dell'audio</strong>
+<p>Valori di partenza proposti: volume massimo pari all'80 % del volume di sistema, frequenze tra 200 e 2000 Hz, al massimo 10 suoni al secondo, dissolvenze di 10 ms. Vanno confermati con il fisioterapista.</p>
+<div class="spazio">Decisione: </div>
+</div>
+
+<!-- ============================================================ 7 -->
+<h2 id="glossario">7. Glossario</h2>
+<dl class="gloss">
+<dt>Accelerometro</dt><dd>Sensore che misura quanto velocemente cambia la velocità di ciò a cui è attaccato, lungo tre direzioni (assi x, y, z).</dd>
+<dt>Accelerazione lineare</dt><dd>L'accelerazione dovuta solo al movimento, senza la gravità. È il riferimento per “accelerazione zero” (fermo o velocità costante).</dd>
+<dt>Asse / tre assi</dt><dd>Le tre direzioni in cui il sensore misura. “Un asse” mostra una sola direzione (o il totale), “tre assi” le mostra tutte.</dd>
+<dt>Buffer circolare</dt><dd>Una memoria di dimensione fissa in cui i dati nuovi sostituiscono i più vecchi, come un nastro ad anello. Evita che il telefono rallenti durante la registrazione.</dd>
+<dt>Buco</dt><dd>Un tratto in cui mancano dati perché il sensore non ha inviato campioni. Sopra i 20 ms viene segnalato.</dd>
+<dt>Cadenza</dt><dd>Numero di passi al minuto.</dd>
+<dt>Calibrazione a riposo</dt><dd>Tre secondi da fermi per misurare il “rumore” del sensore e la direzione della gravità prima di iniziare.</dd>
+<dt>Campione</dt><dd>Una singola misura del sensore in un istante. A 100 Hz se ne raccolgono 100 al secondo.</dd>
+<dt>CV (coefficiente di variazione)</dt><dd>Quanto un valore cambia da un passo all'altro, in percentuale della media. Più è basso, più il cammino è regolare.</dd>
+<dt>Feedback sonoro / sonificazione</dt><dd>Trasformare il movimento in suono in tempo reale, così il paziente “sente” come si sta muovendo.</dd>
+<dt>Filtro</dt><dd>Un calcolo che toglie dal segnale le vibrazioni troppo rapide (rumore) lasciando il movimento vero.</dd>
+<dt>Frequenza di campionamento (Hz)</dt><dd>Quanti campioni al secondo arrivano dal sensore. L'app lavora a 100 Hz e segnala se scende sotto 95 Hz.</dd>
+<dt>Intervallo</dt><dd>Un tratto di registrazione scelto in Analisi, per esempio i secondi da 10 a 20, a cui si possono assegnare un nome e un suono.</dd>
+<dt>Jerk</dt><dd>Quanto bruscamente cambia l'accelerazione. Valori alti indicano movimenti a scatti.</dd>
+<dt>Latenza</dt><dd>Il ritardo tra il movimento e il suono che lo rappresenta. Deve essere breve perché il feedback sia utile.</dd>
+<dt>Modulo</dt><dd>Una parte del programma con un compito preciso (sensori, audio, salvataggio…). Separare i moduli permette di cambiarne uno senza toccare gli altri.</dd>
+<dt>Monitor di salute</dt><dd>Controllo automatico che verifica, durante la registrazione, che i dati arrivino abbastanza spesso e senza buchi.</dd>
+<dt>Piano sagittale, frontale, trasverso</dt><dd>Sagittale: divide il corpo in destra e sinistra (movimenti avanti-indietro). Frontale: divide davanti e dietro (movimenti di lato). Trasverso: divide sopra e sotto (rotazioni).</dd>
+<dt>Profilo</dt><dd>Un insieme di impostazioni salvate per un movimento e una parte del corpo: soglie, filtro, metriche e suoni.</dd>
+<dt>Replay</dt><dd>Rileggere una registrazione salvata come se arrivasse dal sensore, utile per prove e confronti.</dd>
+<dt>Sessione</dt><dd>Una registrazione completa, dall'avvio allo stop, salvata con il codice paziente.</dd>
+<dt>Soglia (τ, “tau”)</dt><dd>Il valore minimo di accelerazione sotto cui il segnale si considera “fermo”. È un parametro modificabile nel profilo.</dd>
+<dt>Thread</dt><dd>Un “lavoratore” del telefono che esegue un compito in parallelo agli altri. Sensori, audio, schermo e salvataggio hanno ciascuno il proprio, così nessuno blocca gli altri.</dd>
+<dt>W<sub>min</sub></dt><dd>La durata minima (80–100 ms, provvisoria) perché un tratto “fermo” venga considerato valido.</dd>
+</dl>
+
+<footer>
+<p>Documento autonomo: nessuna risorsa esterna, nessuna connessione di rete. Si apre direttamente nel browser del telefono o del computer.</p>
+</footer>
+
+</main>
+</body>
+</html>
