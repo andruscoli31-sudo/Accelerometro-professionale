@@ -206,11 +206,20 @@
   }
 
   function riga(celle) { return "<tr>" + celle.map(function (c, i) { return i === 1 ? '<td class="num">' + c + "</td>" : "<td>" + c + "</td>"; }).join("") + "</tr>"; }
+  /** Regolarità passo-passo sui tempi dei picchi (metodo A): non è la simmetria destra/sinistra. */
+  function righeRegolarita(g) {
+    var t = "<tr><th colspan='3'>Regolarità passo-passo (non è un indice di simmetria)</th></tr>";
+    if (g.indice === null) return t + riga(["Indice di regolarità", "—", "servono almeno 3 passi validi"]);
+    return t + riga(["Indice di regolarità (1 = tempi uguali tra passi consecutivi)", C.formatta(g.indice), ""]) +
+      riga(["Differenza media tra passi consecutivi", C.formatta(g.diff_rel_pct), "%"]) +
+      riga(["Variabilità dei tempi (CV)", C.formatta(g.cv_pct), "%"]);
+  }
   function mostraTabelle(r) {
     $("tabella").innerHTML = "<tr><th>Metrica</th><th style='text-align:right'>Valore</th><th>Unità</th></tr>" +
       C.principali(r).map(function (p) { return riga(p); }).join("") +
       riga(["Finestre di cammino accettate", r.qualita.finestre_accettate + " / " + r.qualita.finestre_totali, ""]) +
-      riga(["Durata del cammino analizzato", C.formatta(r.qualita.durata_cammino_s), "s"]);
+      riga(["Durata del cammino analizzato", C.formatta(r.qualita.durata_cammino_s), "s"]) +
+      righeRegolarita(C.regolarita(Array.prototype.slice.call(r.picchi.tempi)));
     var tutte = [];
     (function visita(sez, pref, m) {
       for (var k in m) {

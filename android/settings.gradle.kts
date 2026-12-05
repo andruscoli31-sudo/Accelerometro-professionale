@@ -16,6 +16,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "Accelerometro"
 
-// sensing-core: logica pura Kotlin (campione, sorgente astratta, scrittura, monitor), senza Android.
-// app: interfaccia Android e PhoneSource.
-include(":sensing-core", ":app")
+// sensing-core: logica pura Kotlin (campione, sorgente astratta, scrittura, monitor, analisi,
+//               preset, motore audio, fasi del passo), senza Android.
+// ui: schermate Jetpack Compose (solo interfaccia: ricevono uno stato e restituiscono azioni).
+// app: attività, sensori (PhoneSource), audio (AudioTrack), salvataggio, collegamento tra le parti.
+include(":sensing-core", ":ui", ":app")

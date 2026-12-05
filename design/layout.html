@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout suono del passo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE clinico e calmo: uno strumento per fisioterapisti, poche tinte, molta aria
+   IDEA il foglio di specifica di uno strumento da laboratorio: telefoni in fila, didascalie a lato
+   PICTURE tre telefoni affiancati con la stessa schermata nei tre livelli, il grafico con le bande delle fasi
+   COLOUR interfaccia in inchiostro su bianco; il colore è riservato ai dati: assi (rosso, verde, blu, inchiostro) e fasi (arancio, ambra, terra, magenta, lavanda)
+   TYPE Atkinson Hyperlegible (progettata per la leggibilità) per tutto, due pesi
+   LAYOUT titolo in alto, telefoni in riga sotto; sezioni con testo a sinistra e disegno a destra; su telefono tutto in colonna */
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f4f6,#0e1116);--card:light-dark(#ffffff,#171b22);--ink:light-dark(#111827,#e8eaed);--mute:light-dark(#5b6472,#9aa3ae);--line:light-dark(#e3e6ea,#2a313b);
+--x:#e5484d;--y:#30a46c;--z:#3e63dd;--m:light-dark(#1f2933,#e8eaed);
+--p1:#f76b15;--p2:#ffb224;--p3:#a18072;--p4:#d6409f;--p5:#8e8cd8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:28px;line-height:1.1;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+h3{font-size:18px;margin:18px 0 6px}
+p{max-width:68ch;margin:0 0 12px}
+.lead{font-size:19px;max-width:62ch}
+.mute{color:var(--mute)}
+.nav{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:18px;font-size:15px}
+.nav a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}
+.nav a:hover{border-color:var(--ink)}
+.phones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:28px;align-items:start}
+.cap{margin-top:12px;font-size:15px}
+.cap b{font-size:17px;display:block}
+.phone{width:100%;max-width:320px;margin:0 auto;border-radius:34px;background:var(--card);border:1px solid var(--line);box-shadow:0 1px 0 var(--line),0 18px 40px -28px rgba(0,0,0,.45);overflow:hidden;font-size:13px;display:flex;flex-direction:column;min-height:600px}
+.sb{display:flex;justify-content:space-between;padding:10px 20px 4px;font-size:12px;color:var(--mute)}
+.top{display:flex;align-items:center;justify-content:space-between;padding:6px 14px 8px;gap:8px}
+.app{font-weight:700;font-size:16px}
+.pt{border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);margin:0 14px 10px;border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg span{text-align:center;padding:6px 0;border-radius:9px;font-size:12px;color:var(--mute)}
+.seg .on{background:var(--ink);color:var(--card);font-weight:700}
+.body{flex:1;padding:0 14px;display:flex;flex-direction:column;gap:10px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pc{border:1px solid var(--line);border-radius:14px;padding:10px;min-height:86px;display:flex;flex-direction:column;justify-content:space-between}
+.pc.sel{border:2px solid var(--ink)}
+.pc i{display:block;width:28px;height:6px;border-radius:3px}
+.pc b{font-size:14px}
+.pc small{color:var(--mute);font-size:11px;line-height:1.3}
+.go{margin:6px auto;width:132px;height:132px;border-radius:50%;background:var(--ink);color:var(--card);display:grid;place-items:center;font-weight:700;font-size:20px;box-shadow:0 0 0 10px color-mix(in srgb,var(--ink) 8%,transparent)}
+.hint{text-align:center;color:var(--mute);font-size:12px}
+.q{display:flex;align-items:center;gap:6px;justify-content:center;font-size:12px}
+.q i{width:8px;height:8px;border-radius:50%;background:var(--y)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 8px 3px 6px;display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap}
+.chip i{width:9px;height:9px;border-radius:50%}
+.chip.off{opacity:.42;text-decoration:line-through}
+.chip.solo{outline:2px solid var(--ink)}
+.lbl{font-size:11px;color:var(--mute);margin:2px 0 -4px}
+.chart{height:132px;border:1px solid var(--line);border-radius:12px;position:relative;overflow:hidden}
+.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.row{display:flex;justify-content:space-between;gap:8px}
+.kpi{flex:1;border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.kpi b{font-size:18px;display:block;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--mute);font-size:11px}
+.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--ink)}
+.exp{border:1px dashed var(--line);border-radius:10px;padding:7px 9px;font-size:11.5px;color:var(--mute);line-height:1.45}
+.bar{margin-top:10px;border-top:1px solid var(--line);padding:9px 12px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;background:color-mix(in srgb,var(--ink) 3%,var(--card))}
+.tog{width:34px;height:20px;border-radius:999px;background:var(--ink);position:relative}
+.tog:after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--card)}
+.bmid{display:flex;flex-direction:column;gap:3px}
+.bmid b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vol{height:4px;border-radius:2px;background:var(--line);position:relative}
+.vol i{position:absolute;left:0;top:0;bottom:0;width:62%;background:var(--ink);border-radius:2px}
+.try{border:1px solid var(--ink);border-radius:999px;padding:4px 10px;font-weight:700;font-size:12px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;font-size:11px;color:var(--mute);padding:6px 0 12px;border-top:1px solid var(--line)}
+.tabs .on{color:var(--ink);font-weight:700}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(20px,4vw,48px);align-items:start}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:700}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
+.cycle{display:flex;height:54px;border-radius:12px;overflow:hidden;margin:10px 0 6px}
+.cycle div{display:flex;align-items:flex-end;padding:6px 8px;font-size:13px;font-weight:700;color:#111827}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;position:relative}
+.st b{display:block;font-size:17px;margin-bottom:4px}
+.st:not(:last-child):after{content:"→";position:absolute;right:-12px;top:14px;color:var(--mute)}
+.check td:first-child{white-space:nowrap}
+.ok{font-weight:700}
+.scroll{overflow-x:auto}
+.mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media(max-width:980px){.phones{grid-template-columns:minmax(0,1fr)}.split{grid-template-columns:minmax(0,1fr)}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.st:nth-child(2):after{display:none}}
+@media(max-width:600px){.mini{grid-template-columns:minmax(0,1fr)}.flow{grid-template-columns:minmax(0,1fr)}.st:after{display:none}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-size:12px}}
+@media(prefers-reduced-motion:no-preference){.cursor{animation:scan 4s linear infinite}@keyframes scan{from{transform:translateX(0)}to{transform:translateX(100%)}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band"><div class="wrap">
+<h1>Suono del passo: una schermata, tre livelli di dettaglio</h1>
+<p class="lead">L'app si apre sulla schermata <b>Cammina</b>. Il livello scelto in alto decide quanto si vede, mai cosa esiste: passando da Esperto a Semplice nessuna impostazione viene cancellata. La barra audio in basso è sempre la stessa, in ogni schermata.</p>
+<p class="mute">Documento di verifica del layout prima dell'implementazione. Sensore sul tallone, un solo sensore. I segnali disegnati sono illustrativi.</p>
+<nav class="nav"><a href="#livelli">Tre livelli</a><a href="#barra">Barra audio</a><a href="#preset">Preset</a><a href="#fasi">Fasi e colori</a><a href="#assi">Assi, solo e muto</a><a href="#sessioni">Sessioni e riascolto</a><a href="#calibra">Calibrazione</a><a href="#stile">Palette e caratteri</a><a href="#verifica">Verifica</a><a href="#glossario">Glossario</a></nav>
+
+<div class="phones" id="livelli">
+ <div>
+  <div class="phone">
+   <div class="sb"><span>9:41</span><span>100%</span></div>
+   <div class="top"><span class="app">Cammina</span><span class="pt">PT_001</span></div>
+   <div class="seg"><span class="on">Semplice</span><span>Standard</span><span>Esperto</span></div>
+   <div class="body">
+    <div class="lbl">Scegli il suono</div>
+    <div class="cards">
+     <div class="pc sel"><i style="background:var(--p1)"></i><b>Passo morbido</b><small>Legno e campana, tallone</small></div>
+     <div class="pc"><i style="background:var(--p4)"></i><b>Spinta chiara</b><small>Evidenzia la spinta</small></div>
+     <div class="pc"><i style="background:var(--p5)"></i><b>Ritmo regolare</b><small>Armonia dalla regolarità</small></div>
+     <div class="pc"><i style="background:var(--p3)"></i><b>Solo appoggio</b><small>Silenzio in oscillazione</small></div>
+    </div>
+    <div class="go">Avvia</div>
+    <div class="hint">Tocca per iniziare. Tocca di nuovo per fermare e salvare.</div>
+    <div class="q"><i></i>Segnale buono</div>
+   </div>
+   <div class="bar"><div class="tog"></div><div class="bmid"><b>Passo morbido</b><div class="vol"><i></i></div></div><span class="try">Prova</span></div>
+   <div class="tabs"><span class="on">Cammina</span><span>Preset</span><span>Sessioni</span></div>
+  </div>
+  <p class="cap"><b>Semplice</b>Avvio, volume, scelta del suono. Nessun numero, nessun grafico. Si usa senza leggere.</p>
+ </div>
+ <div>
+  <div class="phone">
+   <div class="sb"><span>9:41</span><span>100%</span></div>
+   <div class="top"><span class="app">Cammina</span><span class="pt">PT_001</span></div>
+   <div class="seg"><span>Semplice</span><span class="on">Standard</span><span>Esperto</span></div>
+   <div class="body">
+    <div class="chart"><svg class="fig1" aria-label="Grafico dal vivo con bande delle fasi"></svg></div>
+    <div class="lbl">Asse che suona · tocco lungo per solo</div>
+    <div class="chips"><span class="chip off"><i style="background:var(--x)"></i>X</span><span class="chip off"><i style="background:var(--y)"></i>Y</span><span class="chip solo"><i style="background:var(--z)"></i>Z</span><span class="chip"><i style="background:var(--m)"></i>|a|</span></div>
+    <div class="lbl">Fasi · tocco per escludere</div>
+    <div class="chips"><span class="chip"><i style="background:var(--p1)"></i>Contatto</span><span class="chip"><i style="background:var(--p2)"></i>Appoggio</span><span class="chip"><i style="background:var(--p3)"></i>Metà</span><span class="chip off"><i style="background:var(--p4)"></i>Spinta</span><span class="chip"><i style="background:var(--p5)"></i>Oscillaz.</span></div>
+    <div class="row"><div class="kpi"><b>104</b><small>passi/min</small></div><div class="kpi"><b>02:41</b><small>tempo</small></div><div class="kpi"><b>Buona</b><small>qualità</small></div></div>
+    <div class="lbl">Regolarità passo-passo (non è la simmetria)</div>
+    <div class="meter"><i style="width:82%"></i></div>
+   </div>
+   <div class="bar"><div class="tog"></div><div class="bmid"><b>Passo morbido</b><div class="vol"><i></i></div></div><span class="try">Prova</span></div>
+   <div class="tabs"><span class="on">Cammina</span><span>Preset</span><span>Sessioni</span></div>
+  </div>
+  <p class="cap"><b>Standard</b>Si aggiungono il grafico con le bande colorate per fase, la scelta dell'asse, solo e muto per asse e per fase, la regolarità.</p>
+ </div>
+ <div>
+  <div class="phone">
+   <div class="sb"><span>9:41</span><span>100%</span></div>
+   <div class="top"><span class="app">Cammina</span><span class="pt">PT_001</span></div>
+   <div class="seg"><span>Semplice</span><span>Standard</span><span class="on">Esperto</span></div>
+   <div class="body">
+    <div class="chart"><svg class="fig1" aria-label="Grafico dal vivo con bande delle fasi"></svg></div>
+    <div class="chips"><span class="chip off"><i style="background:var(--x)"></i>X</span><span class="chip off"><i style="background:var(--y)"></i>Y</span><span class="chip solo"><i style="background:var(--z)"></i>Z</span><span class="chip"><i style="background:var(--m)"></i>|a|</span></div>
+    <div class="chips"><span class="chip"><i style="background:var(--p1)"></i>Contatto</span><span class="chip"><i style="background:var(--p2)"></i>Appoggio</span><span class="chip"><i style="background:var(--p3)"></i>Metà</span><span class="chip off"><i style="background:var(--p4)"></i>Spinta</span><span class="chip"><i style="background:var(--p5)"></i>Oscillaz.</span></div>
+    <div class="row"><div class="kpi"><b>99,6</b><small>Hz misurati</small></div><div class="kpi"><b>0</b><small>buchi &gt;20 ms</small></div><div class="kpi"><b>2,1 %</b><small>diff. passo</small></div></div>
+    <div class="exp">Soglia τ 0,14 m/s² · W<sub>min</sub> 90 ms · oscillazione oltre 4,0 m/s² · scala dorica su Re · quantizzazione 70 % · curva log · grana 35 % · riverbero 18 %<br><b style="color:var(--ink)">Tocca per modificare il preset</b></div>
+    <div class="meter"><i style="width:82%"></i></div>
+   </div>
+   <div class="bar"><div class="tog"></div><div class="bmid"><b>Passo morbido</b><div class="vol"><i></i></div></div><span class="try">Prova</span></div>
+   <div class="tabs"><span class="on">Cammina</span><span>Preset</span><span>Sessioni</span></div>
+  </div>
+  <p class="cap"><b>Esperto</b>Tutto ciò che c'è in Standard, più frequenza misurata, buchi, parametri di soglia e un riassunto dei parametri sonori con accesso diretto all'editor.</p>
+ </div>
+</div>
+</div></header>
+
+<section class="band"><div class="wrap split">
+ <div>
+  <h2>Cambiare livello è un tocco, e torna indietro sempre</h2>
+  <p>Il selettore <b>Semplice · Standard · Esperto</b> sta in cima a ogni schermata, non in un menu. La scelta resta salvata alla riapertura.</p>
+  <p>Le regolazioni fatte in Esperto restano attive anche in Semplice. Per non nasconderle in silenzio, in Semplice e Standard compare una riga discreta: <i>«3 regolazioni esperte attive»</i>, con il tasto <b>Mostra</b> che porta al livello Esperto su quel parametro.</p>
+  <p>Ogni preset ha <b>Ripristina valori del preset</b>, così una modifica di prova non è mai definitiva.</p>
+ </div>
+ <div class="panel">
+  <table class="stack"><thead><tr><th>Cosa si vede</th><th>Semplice</th><th>Standard</th><th>Esperto</th></tr></thead><tbody>
+   <tr><td>Avvio, volume, scelta preset</td><td>sì</td><td>sì</td><td>sì</td></tr>
+   <tr><td>Grafico con bande delle fasi</td><td>—</td><td>sì</td><td>sì</td></tr>
+   <tr><td>Asse che suona, solo e muto</td><td>—</td><td>sì</td><td>sì</td></tr>
+   <tr><td>Fasi attive</td><td>—</td><td>sì</td><td>sì</td></tr>
+   <tr><td>Regolarità passo-passo</td><td>—</td><td>barra</td><td>barra e numeri</td></tr>
+   <tr><td>Timbro, scala, riverbero</td><td>—</td><td>sì</td><td>sì</td></tr>
+   <tr><td>Curve, filtri, grana, sicurezza, soglie</td><td>—</td><td>—</td><td>sì</td></tr>
+   <tr><td>Frequenza, buchi, parametri di analisi</td><td>—</td><td>—</td><td>sì</td></tr>
+  </tbody></table>
+ </div>
+</div></section>
+
+<section class="band" id="barra" style="background:var(--card)"><div class="wrap split">
+ <div>
+  <h2>La barra audio non cambia mai posto</h2>
+  <p>In basso, sopra le schede, in tutte le schermate. Quattro elementi, sempre nello stesso ordine:</p>
+  <ol>
+   <li><b>Interruttore</b>: suono acceso o spento, con dissolvenza (nessun click).</li>
+   <li><b>Nome del preset attivo</b>: un tocco apre l'elenco dei preset per cambiarlo al volo.</li>
+   <li><b>Volume</b>: limitato dal volume massimo impostato nel preset per la sicurezza uditiva.</li>
+   <li><b>Prova</b>: fa sentire due passi simulati con il preset attivo, anche senza sensore.</li>
+  </ol>
+ </div>
+ <div>
+  <div class="phone" style="min-height:0;max-width:420px">
+   <div class="bar" style="margin:0;border:0;padding:14px 16px"><div class="tog"></div><div class="bmid"><b style="font-size:15px">Passo morbido</b><div class="vol"><i></i></div></div><span class="try" style="font-size:14px;padding:7px 14px">Prova</span></div>
+  </div>
+  <p class="cap mute">Altezza 64 dp, bersagli di tocco di almeno 48 dp. Con l'audio spento l'interruttore diventa un contorno e il nome del preset resta leggibile.</p>
+ </div>
+</div></section>
+
+<section class="band" id="preset"><div class="wrap">
+ <h2>Il preset è la via preferenziale</h2>
+ <p>Un preset contiene tutto: posizione del sensore, asse, fasi attive, suono e grafico. Il preset con la stella parte con un tocco dal pulsante Avvia. Le stesse azioni ci sono per tutti i preset: crea, modifica, duplica, rinomina, elimina, imposta come predefinito.</p>
+ <div class="mini" style="margin-top:18px">
+  <div class="phone" style="min-height:0">
+   <div class="top" style="padding-top:14px"><span class="app">Preset</span><span class="try">+ Nuovo</span></div>
+   <div class="body" style="padding-bottom:14px">
+    <div class="pc sel" style="min-height:0;flex-direction:row;align-items:center;gap:10px"><i style="background:var(--p1);width:6px;height:36px"></i><div style="flex:1"><b>★ Passo morbido</b><br><small>Tallone · |a| · 5 fasi</small></div><span class="mute">⋮</span></div>
+    <div class="pc" style="min-height:0;flex-direction:row;align-items:center;gap:10px"><i style="background:var(--p4);width:6px;height:36px"></i><div style="flex:1"><b>Spinta chiara</b><br><small>Tallone · Z · spinta in evidenza</small></div><span class="mute">⋮</span></div>
+    <div class="pc" style="min-height:0;flex-direction:row;align-items:center;gap:10px"><i style="background:var(--p5);width:6px;height:36px"></i><div style="flex:1"><b>Ritmo regolare</b><br><small>Tallone · bordone e armonia</small></div><span class="mute">⋮</span></div>
+    <div class="exp">Menu ⋮: Modifica · Duplica · Rinomina · Imposta come predefinito · Elimina (con conferma; i preset predefiniti si possono ripristinare)</div>
+   </div>
+  </div>
+  <div class="phone" style="min-height:0">
+   <div class="top" style="padding-top:14px"><span class="app">‹ Passo morbido</span><span class="pt">Esperto</span></div>
+   <div class="body" style="padding-bottom:14px">
+    <div class="lbl">Generale</div>
+    <div class="chips"><span class="chip solo">Tallone</span><span class="chip off">Polso</span><span class="chip off">Braccio</span><span class="chip off">Ombelico</span></div>
+    <div class="lbl">Altezza</div>
+    <div class="exp" style="border-style:solid">Scala <b style="color:var(--ink)">Dorica</b> · tonica <b style="color:var(--ink)">Re</b> · da 220 a 880 Hz<br>Quantizzazione: continuo ●━━━━━━○── scala</div>
+    <div class="lbl">Brillantezza e volume</div>
+    <div class="exp" style="border-style:solid">Curva: lineare · <b style="color:var(--ink)">logaritmica</b> · esponenziale<br>Filtro 600 → 5000 Hz · dinamica 70 %</div>
+    <div class="lbl">Ogni cursore suona mentre lo muovi</div>
+    <div class="exp" style="border-style:solid">Grana dal jerk 35 % · Bordone sì · Riverbero 18 % · Volume massimo 80 % · Frequenze 80–2500 Hz</div>
+   </div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="fasi" style="background:var(--card)"><div class="wrap split">
+ <div>
+  <h2>Cinque fasi, cinque timbri riconoscibili</h2>
+  <p>Ogni fase ha un colore (uguale nel grafico, nei chip e nell'editor) e un timbro o registro proprio. Un tocco sul chip della fase la esclude: il suono di quella fase sfuma in 30 ms, senza click.</p>
+  <p class="mute">Le fasi sono stimate dal sensore sul tallone: il contatto dal picco d'impatto, la metà appoggio dal piede fermo (accelerazione sotto τ per almeno W<sub>min</sub>), la spinta dalla ripresa del movimento, l'oscillazione oltre la soglia di movimento ampio.</p>
+ </div>
+ <div>
+  <div class="cycle"><div style="flex:3;background:var(--p1)">1</div><div style="flex:10;background:var(--p2)">Appoggio</div><div style="flex:19;background:var(--p3);color:#fff">Metà appoggio</div><div style="flex:30;background:var(--p4);color:#fff">Spinta</div><div style="flex:38;background:var(--p5)">Oscillazione</div></div>
+  <div class="ticks"><span>0 %</span><span>ciclo del passo (proporzioni tipiche)</span><span>100 %</span></div>
+  <div class="scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>Fase</th><th>Timbro predefinito</th><th>Registro</th></tr></thead><tbody>
+   <tr><td><span class="sw" style="background:var(--p1)"></span>Contatto del tallone</td><td>Legno percosso, breve</td><td>grave</td></tr>
+   <tr><td><span class="sw" style="background:var(--p2)"></span>Appoggio</td><td>Pad caldo che cresce</td><td>medio-grave</td></tr>
+   <tr><td><span class="sw" style="background:var(--p3)"></span>Metà appoggio</td><td>Campana morbida</td><td>medio</td></tr>
+   <tr><td><span class="sw" style="background:var(--p4)"></span>Spinta</td><td>Corda pizzicata</td><td>medio-acuto</td></tr>
+   <tr><td><span class="sw" style="background:var(--p5)"></span>Oscillazione</td><td>Flauto soffiato, segue l'accelerazione</td><td>acuto</td></tr>
+  </tbody></table></div>
+ </div>
+</div></section>
+
+<section class="band" id="assi"><div class="wrap split">
+ <div>
+  <h2>L'asse ha lo stesso colore nel grafico e nel suono</h2>
+  <p><b>X rosso, Y verde, Z blu, |a| inchiostro</b>, come negli strumenti di laboratorio. Il chip dell'asse che suona è cerchiato; gli assi in muto restano visibili come contorno barrato.</p>
+  <p>Tocco: suona / muto. Tocco lungo: solo (suona solo quell'asse). Lo stesso vale per le fasi. Il cambio avviene in tempo reale con una dissolvenza breve.</p>
+ </div>
+ <div class="panel">
+  <div class="chart" style="height:180px"><svg class="fig2" aria-label="Assi X Y Z e modulo"></svg></div>
+  <div class="chips" style="margin-top:10px"><span class="chip"><i style="background:var(--x)"></i>X laterale</span><span class="chip"><i style="background:var(--y)"></i>Y avanti</span><span class="chip solo"><i style="background:var(--z)"></i>Z verticale</span><span class="chip"><i style="background:var(--m)"></i>|a| modulo</span></div>
+  <p class="cap mute">Dopo la calibrazione, accanto alla lettera compare la direzione stimata (verticale, avanti, laterale).</p>
+ </div>
+</div></section>
+
+<section class="band" id="sessioni" style="background:var(--card)"><div class="wrap split">
+ <div>
+  <h2>Riascolto: si trascina una finestra, si tocca un passo</h2>
+  <p>Ogni sessione salva posizione del sensore, preset usato, parametri sonori, orari e dati grezzi. Nel riascolto grafico e suono sono sincronizzati.</p>
+  <ul>
+   <li><b>Trascina</b> sul grafico per scegliere una finestra: si riproduce in loop.</li>
+   <li><b>Tocca un picco</b> per sentire un solo passo.</li>
+   <li><b>Confronta</b> due sessioni: se le posizioni del sensore sono diverse compare un avviso giallo prima dei numeri.</li>
+  </ul>
+  <p class="mute">La vista sinistra/destra appare solo con due sensori, uno per lato. Con un sensore si vede la regolarità passo-passo.</p>
+ </div>
+ <div>
+  <div class="phone" style="min-height:0;max-width:440px">
+   <div class="top" style="padding-top:14px"><span class="app">‹ 5 dic, 10:12 · 3 min</span><span class="pt">Tallone</span></div>
+   <div class="body" style="padding-bottom:14px">
+    <div class="chart" style="height:170px"><svg class="fig3" aria-label="Riascolto con finestra selezionata"></svg></div>
+    <div class="row"><span class="try">▶ Loop 4,2 s</span><span class="try">Passo singolo</span><span class="try">Confronta</span></div>
+    <div class="row"><div class="kpi"><b>103,8</b><small>cadenza</small></div><div class="kpi"><b>1,12 s</b><small>ciclo medio</small></div><div class="kpi"><b>2,4 %</b><small>diff. tra passi</small></div></div>
+    <div class="exp" style="border-color:var(--p2);color:var(--ink)">⚠ Confronto tra posizioni diverse (Tallone e Polso): i valori non sono confrontabili.</div>
+   </div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="calibra"><div class="wrap split">
+ <div>
+  <h2>Calibrazione del tallone in due passi</h2>
+  <p><b>1. Stai fermo 3 secondi.</b> L'app stima la direzione della gravità, quindi l'asse verticale, e il rumore a riposo.</p>
+  <p><b>2. Cammina dritto 10 secondi.</b> L'app controlla che i passi siano rilevati, che il piede risulti fermo a ogni appoggio e stima la direzione di marcia.</p>
+  <p>Il risultato è un indicatore di qualità del segnale in tre gradini, <b>Buona · Discreta · Scarsa</b>, sempre con il motivo scritto («piede mai fermo: controlla il fissaggio»). Lo stesso indicatore resta visibile durante la sessione.</p>
+ </div>
+ <div class="mini">
+  <div class="phone" style="min-height:0">
+   <div class="top" style="padding-top:14px"><span class="app">Calibrazione 1/2</span></div>
+   <div class="body" style="padding-bottom:16px;align-items:center;text-align:center">
+    <div class="go" style="width:110px;height:110px;font-size:28px">2</div>
+    <b>Stai fermo</b><span class="mute">Piede appoggiato, peso distribuito</span>
+    <div class="meter" style="width:100%"><i style="width:66%"></i></div>
+   </div>
+  </div>
+  <div class="phone" style="min-height:0">
+   <div class="top" style="padding-top:14px"><span class="app">Calibrazione 2/2</span></div>
+   <div class="body" style="padding-bottom:16px">
+    <div class="q" style="justify-content:flex-start"><i></i><b>Qualità buona</b></div>
+    <div class="exp" style="border-style:solid;color:var(--ink)">Verticale ≈ asse Z (inclinazione 9°)<br>12 passi rilevati · piede fermo in 11 su 12<br>Rumore a riposo 0,04 m/s² · 99,7 Hz</div>
+    <span class="try" style="text-align:center">Usa questa calibrazione</span>
+   </div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="stile" style="background:var(--card)"><div class="wrap split">
+ <div>
+  <h2>Una sola palette: il colore significa dato</h2>
+  <p>Pulsanti, testi e barre sono in inchiostro su bianco (bianco su grafite nel tema scuro). Il colore compare solo dove porta un'informazione: un asse o una fase. Così un colore non si confonde mai con un tasto.</p>
+  <p>Carattere: <b>Atkinson Hyperlegible</b> (licenza SIL OFL, incluso nell'app), disegnato per chi vede poco: lettere ben distinte, cifre chiare. Quattro misure: 28, 20, 16, 13.</p>
+ </div>
+ <div class="scroll"><table class="stack"><thead><tr><th>Ruolo</th><th>Colore</th><th>Uso</th></tr></thead><tbody>
+  <tr><td><span class="sw" style="background:var(--x)"></span>Asse X</td><td>#E5484D</td><td>linea, chip, voce audio</td></tr>
+  <tr><td><span class="sw" style="background:var(--y)"></span>Asse Y</td><td>#30A46C</td><td>linea, chip, voce audio</td></tr>
+  <tr><td><span class="sw" style="background:var(--z)"></span>Asse Z</td><td>#3E63DD</td><td>linea, chip, voce audio</td></tr>
+  <tr><td><span class="sw" style="background:var(--m)"></span>Modulo |a|</td><td>inchiostro</td><td>linea, chip, voce audio</td></tr>
+  <tr><td><span class="sw" style="background:var(--p1)"></span>Contatto</td><td>#F76B15</td><td>banda al 18 %, chip</td></tr>
+  <tr><td><span class="sw" style="background:var(--p2)"></span>Appoggio</td><td>#FFB224</td><td>banda, chip</td></tr>
+  <tr><td><span class="sw" style="background:var(--p3)"></span>Metà appoggio</td><td>#A18072</td><td>banda, chip</td></tr>
+  <tr><td><span class="sw" style="background:var(--p4)"></span>Spinta</td><td>#D6409F</td><td>banda, chip</td></tr>
+  <tr><td><span class="sw" style="background:var(--p5)"></span>Oscillazione</td><td>#8E8CD8</td><td>banda, chip</td></tr>
+ </tbody></table></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+ <h2>Il percorso tipico in seduta</h2>
+ <div class="flow">
+  <div class="st"><b>Fissa il sensore</b>Sul tallone, codice paziente in alto.</div>
+  <div class="st"><b>Calibra</b>Fermo 3 s, poi 10 s di cammino. Qualità visibile.</div>
+  <div class="st"><b>Avvia</b>Il preset con la stella parte con un tocco.</div>
+  <div class="st"><b>Riascolta</b>Ferma: la sessione si salva e si apre il riascolto.</div>
+ </div>
+</div></section>
+
+<section class="band" id="verifica" style="background:var(--card)"><div class="wrap">
+ <h2>Verifica: un fisioterapista che non ha mai visto l'app</h2>
+ <p>Prova svolta sul documento prima di scrivere il codice, compito per compito, guardando solo le schermate. A destra cosa ho cambiato quando la prima versione non bastava.</p>
+ <div class="scroll"><table class="stack check"><thead><tr><th>Compito</th><th>Dove trova la risposta</th><th>Esito</th><th>Correzione fatta</th></tr></thead><tbody>
+  <tr><td>Far partire il suono</td><td>Pulsante rotondo «Avvia» al centro</td><td class="ok">immediato</td><td>Prima era un'icona ▶ senza testo: ora c'è la parola.</td></tr>
+  <tr><td>Abbassare il volume</td><td>Cursore nella barra in basso</td><td class="ok">immediato</td><td>—</td></tr>
+  <tr><td>Cambiare suono</td><td>Schede dei preset; nome nella barra</td><td class="ok">immediato</td><td>Le schede hanno una frase che descrive il suono, non solo il nome.</td></tr>
+  <tr><td>Togliere la spinta dal suono</td><td>Chip «Spinta» in Standard</td><td class="ok">con un passaggio</td><td>Aggiunta l'etichetta «tocco per escludere» sopra i chip.</td></tr>
+  <tr><td>Capire se il sensore funziona</td><td>Pallino «Segnale buono» sotto Avvia</td><td class="ok">immediato</td><td>Il pallino ha sempre una parola accanto, non solo il colore.</td></tr>
+  <tr><td>Non confondere regolarità e simmetria</td><td>Etichetta «Regolarità passo-passo (non è la simmetria)»</td><td class="ok">chiaro</td><td>Spiegazione di una riga nel glossario e nell'app.</td></tr>
+  <tr><td>Tornare alla vista semplice</td><td>Selettore in alto, sempre visibile</td><td class="ok">immediato</td><td>Le regolazioni esperte attive sono segnalate in Semplice.</td></tr>
+ </tbody></table></div>
+ <p class="mute" style="margin-top:12px">Da confermare con una persona reale: questa prova è fatta da chi ha disegnato l'app, quindi non sostituisce una prova con un fisioterapista.</p>
+</div></section>
+
+<section class="band" id="glossario"><div class="wrap">
+ <h2>Glossario</h2>
+ <div class="scroll"><table class="stack"><thead><tr><th>Termine</th><th>Significato nell'app</th></tr></thead><tbody>
+  <tr><td>Preset</td><td>Insieme salvato di posizione del sensore, asse, fasi, suono e grafico.</td></tr>
+  <tr><td>Regolarità passo-passo</td><td>Quanto si somigliano i tempi di passi consecutivi di uno stesso piede. Regolare: intervallo consonante stabile. Irregolare: dissonanza con battimento. Non è la simmetria sinistra/destra, che richiede due sensori.</td></tr>
+  <tr><td>Dissonanza</td><td>Due note che «battono» tra loro. Interpretazione della parola «afasie», da confermare.</td></tr>
+  <tr><td>Quantizzazione</td><td>Da continuo (l'altezza scivola) a scala (l'altezza salta sulle note di una scala musicale).</td></tr>
+  <tr><td>Bordone</td><td>Nota di riferimento fissa, sotto il suono del passo.</td></tr>
+  <tr><td>Grana</td><td>Ruvidità del suono che cresce con il jerk, cioè con quanto bruscamente cambia l'accelerazione.</td></tr>
+  <tr><td>τ e W<sub>min</sub></td><td>Soglia sotto cui il piede è considerato fermo (0,14 m/s², provvisoria) e durata minima della quiete (80–100 ms, provvisoria).</td></tr>
+ </tbody></table></div>
+</div></section>
+
+<script>
+{
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const phases=[[0,.03,'--p1'],[.03,.13,'--p2'],[.13,.32,'--p3'],[.32,.62,'--p4'],[.62,1,'--p5']];
+function sig(u,k){const ph=u%1;let v=0;
+ if(ph<.03)v=6*Math.sin(ph/.03*Math.PI);else if(ph<.13)v=1.6*Math.exp(-(ph-.03)*25)*Math.sin((ph-.03)*60);else if(ph<.32)v=.08*Math.sin(ph*90);else if(ph<.62)v=2.2*Math.sin((ph-.32)/.3*Math.PI);else v=3.6*Math.sin((ph-.62)/.38*Math.PI*2)*(k||1);
+ return v}
+function draw(s,opt){const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;const cyc=opt.cyc||2.4;let h='';
+ for(let c=0;c<Math.ceil(cyc);c++)for(const [a,b,col] of phases){const x0=(c+a)/cyc*W,x1=Math.min((c+b)/cyc*W,W);if(x0<W)h+=`<rect x="${x0}" y="0" width="${x1-x0}" height="${H}" fill="${css(col)}" opacity="${opt.band||.2}"/>`}
+ if(opt.sel)h+=`<rect x="${opt.sel[0]*W}" y="0" width="${(opt.sel[1]-opt.sel[0])*W}" height="${H}" fill="none" stroke="${css('--ink')}" stroke-width="2" stroke-dasharray="5 4"/>`;
+ for(const [name,k,off] of opt.lines){let d='';for(let i=0;i<=W;i+=2){const u=i/W*cyc;const y=H/2-sig(u+off,k)*H/16;d+=(i?'L':'M')+i+','+y.toFixed(1)}h+=`<path d="${d}" fill="none" stroke="${css(name)}" stroke-width="${opt.w||1.8}" stroke-linejoin="round"/>`}
+ s.innerHTML=h}
+const cfg={fig1:{lines:[['--z',1,0]]},fig2:{band:.08,cyc:2,lines:[['--x',.4,.05],['--y',.7,.1],['--z',1,0],['--m',1.2,.02]],w:1.5},fig3:{cyc:4,sel:[.27,.72],lines:[['--z',1,0]]}};
+for(const k in cfg)for(const s of document.querySelectorAll('svg.'+k)){const f=()=>draw(s,cfg[k]);const ro=new ResizeObserver(f);ro.observe(s)}
+}
+</script>
+</body>
+</html>
